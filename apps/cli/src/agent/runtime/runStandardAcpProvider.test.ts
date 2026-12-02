@@ -7,6 +7,7 @@ import { createFakeAcpRuntimeBackend } from '@/testkit/backends/acpRuntimeBacken
 import { createMockSession, createMutableApiSessionClientFixture } from '@/testkit/backends/sessionFixtures';
 import { createTestMetadata } from '@/testkit/backends/sessionMetadata';
 import { createEnvKeyScope } from '@/testkit/env/envScope';
+import { captureConsoleText } from '@/testkit/logger/captureOutput';
 import { createTempDir, removeTempDir } from '@/testkit/fs/tempDir';
 import { reloadConfiguration } from '@/configuration';
 import * as daemonControlClient from '@/daemon/controlClient';
@@ -990,6 +991,65 @@ describe('runStandardAcpProvider', () => {
     }
 
     expect(loadTerminalDisplay).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A person who starts an agent with no TTY attached (piped, `nohup`, `docker exec` without `-t`)
+   * used to see nothing at all while the session quietly served remote clients. One line says where
+   * the session went and keeps running; a daemon-spawned runner is headless by design and stays silent.
+   */
+  it('prints exactly one headless notice when a manual start has no attached TTY', async () => {
+    const harness = createHarness();
+    const output = captureConsoleText();
+    let readySent = false;
+    harness.deps.runPermissionModePromptLoopFn = async (params: any) => {
+      params.sendReady();
+      readySent = true;
+    };
+
+    const stdoutDescriptor = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: false });
+    Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: false });
+
+    try {
+      await runStandardAcpProvider(harness.opts, harness.config, harness.deps);
+    } finally {
+      if (stdoutDescriptor) Object.defineProperty(process.stdout, 'isTTY', stdoutDescriptor);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+      if (stdinDescriptor) Object.defineProperty(process.stdin, 'isTTY', stdinDescriptor);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      output.restore();
+    }
+
+    expect(readySent).toBe(true);
+    const notices = output.lines.filter((line) => line.includes('running headless'));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('Qwen Code');
+    expect(notices[0]).toContain('Happier app/web');
+  });
+
+  it('prints no headless notice when the daemon starts a runner without a TTY', async () => {
+    const harness = createHarness();
+    harness.opts.startedBy = 'daemon';
+    const output = captureConsoleText();
+
+    const stdoutDescriptor = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    const stdinDescriptor = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: false });
+    Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: false });
+
+    try {
+      await runStandardAcpProvider(harness.opts, harness.config, harness.deps);
+    } finally {
+      if (stdoutDescriptor) Object.defineProperty(process.stdout, 'isTTY', stdoutDescriptor);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+      if (stdinDescriptor) Object.defineProperty(process.stdin, 'isTTY', stdinDescriptor);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+      output.restore();
+    }
+
+    expect(output.lines.filter((line) => line.includes('running headless'))).toEqual([]);
   });
 
   it('skips loading and rendering the terminal UI when the provider disables it', async () => {
