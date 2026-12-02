@@ -296,6 +296,88 @@ describe('PROVIDER_CLI_RUNTIME_SPECS', () => {
     expect(getProviderCliRuntimeSpec('qwen').manualInstallRecipes).toBeNull();
   });
 
+  /**
+   * Hermes and OMP ship official self-contained installers, and both are non-interactive-safe
+   * under a daemon's redirected stdio:
+   * - `install.sh --non-interactive` skips the setup/gateway stages (`run_stage` marks them
+   *   "needs user input") and gates the only `sudo -v </dev/tty` behind the same flag;
+   * - `install.ps1 -NonInteractive` skips the same two stages and has no `Read-Host` anywhere,
+   *   but `irm | iex` cannot bind a switch, so the recipe builds the scriptblock explicitly;
+   * - the omp.sh installers have no prompt on the install path at all (the only `Read-Host` in
+   *   `install.ps1` sits on the `-Uninstall`/`-Purge` path and guards on `IsInputRedirected`).
+   * Verified against hermes-agent.nousresearch.com/install.sh + install.ps1 and
+   * omp.sh/install + install.ps1 fetched 2026-12-02.
+   */
+  it('installs Hermes through its official vendor installer on every supported platform', () => {
+    const hermesRecipe = {
+      cmd: 'bash',
+      args: ['-lc', 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive'],
+    };
+    expect(getProviderCliRuntimeSpec('hermes')).toMatchObject({
+      binaryName: 'hermes',
+      sourcePreferenceDefault: 'system-first',
+      managedInstall: null,
+      manualInstallKind: 'vendor_recipe',
+    });
+    expect(getProviderCliRuntimeSpec('hermes').manualInstallRecipes?.darwin).toEqual([hermesRecipe]);
+    expect(getProviderCliRuntimeSpec('hermes').manualInstallRecipes?.linux).toEqual([hermesRecipe]);
+    expect(getProviderCliRuntimeSpec('hermes').manualInstallRecipes?.win32).toEqual([{
+      cmd: 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        '& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive',
+      ],
+    }]);
+  });
+
+  /**
+   * `hermes update` is the vendor's own updater, but it also restarts the running Hermes gateway
+   * fleet (`hermes_cli/update_cmd_fleet.py`: "Gateway fleet restart + post-update verification
+   * for `hermes update`"; `--no-gateway-restart` only defers it). Happier only ever attaches to a
+   * gateway the user runs, so it must not trigger that restart; Hermes updates stay vendor-guided.
+   */
+  it('leaves Hermes updates to the vendor because its updater restarts the gateway fleet', () => {
+    expect(getProviderCliRuntimeSpec('hermes').nativeUpdate ?? null).toBeNull();
+  });
+
+  it('installs OMP through its official installer and finds the vendor install locations', () => {
+    const ompRecipe = { cmd: 'bash', args: ['-lc', 'curl -fsSL https://omp.sh/install | bash'] };
+    expect(getProviderCliRuntimeSpec('omp')).toMatchObject({
+      binaryName: 'omp',
+      sourcePreferenceDefault: 'system-first',
+      managedInstall: null,
+      manualInstallKind: 'vendor_recipe',
+    });
+    expect(getProviderCliRuntimeSpec('omp').manualInstallRecipes?.darwin).toEqual([ompRecipe]);
+    expect(getProviderCliRuntimeSpec('omp').manualInstallRecipes?.linux).toEqual([ompRecipe]);
+    expect(getProviderCliRuntimeSpec('omp').manualInstallRecipes?.win32).toEqual([{
+      cmd: 'powershell.exe',
+      args: [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-Command',
+        'irm https://omp.sh/install.ps1 | iex',
+      ],
+    }]);
+    // install.sh installs $HOME/.local/bin/omp and install.ps1 installs
+    // %LOCALAPPDATA%\omp\omp.exe; a bun global install stays bun-owned.
+    expect(getProviderCliRuntimeSpec('omp').knownCommandCandidates).toEqual([
+      { kind: 'homeBinDir', relativeDir: '.bun/bin' },
+      { kind: 'homeBinDir', relativeDir: '.local/bin' },
+      { kind: 'homePath', relativePath: 'AppData/Local/omp/omp.exe' },
+    ]);
+    // Verified on a real vendor-script install in a fresh Linux container with redirected
+    // stdin: `omp update --force` verified the sha256 and replaced ~/.local/bin/omp (exit 0).
+    expect(getProviderCliRuntimeSpec('omp').nativeUpdate).toEqual({
+      args: ['update'],
+      installPaths: ['.local/bin/omp', 'AppData/Local/omp/omp.exe'],
+    });
+  });
+
   it('covers every built-in provider', () => {
     expect(Object.keys(PROVIDER_CLI_RUNTIME_SPECS).sort()).toEqual([...AGENT_IDS].sort());
   });

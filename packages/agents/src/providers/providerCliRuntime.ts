@@ -125,6 +125,11 @@ function bashCurlPipe(url: string): ProviderCliInstallCommand {
   return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash`] };
 }
 
+/** A vendor installer whose script takes an explicit non-interactive flag. */
+function bashCurlPipeNonInteractive(url: string): ProviderCliInstallCommand {
+  return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash -s -- --non-interactive`] };
+}
+
 function powershellInstall(command: string): ProviderCliInstallCommand {
   return {
     cmd: 'powershell.exe',
@@ -565,16 +570,33 @@ export const PROVIDER_CLI_RUNTIME_SPECS: Readonly<Record<AgentId, ProviderCliRun
     binaryName: 'omp',
     knownCommandCandidates: [
       { kind: 'homeBinDir', relativeDir: '.bun/bin' },
+      // omp.sh/install installs into $HOME/.local/bin; install.ps1 into %LOCALAPPDATA%\omp.
+      { kind: 'homeBinDir', relativeDir: '.local/bin' },
+      { kind: 'homePath', relativePath: 'AppData/Local/omp/omp.exe' },
     ],
     sourcePreferenceDefault: 'system-first',
-    // The npm package's bin is a Bun-executed TypeScript entry (src/cli.ts), so a Happier-managed npm install would
-    // not be runnable without Bun on PATH. The user installs omp with Bun themselves.
+    // The vendor's primary channel is its own installer (omp.sh/install, install.ps1): it selects
+    // the platform/musl build, verifies the published sha256 and needs no Bun. A Happier-managed
+    // npm install stays unsuitable because the npm package's bin is a Bun-executed TypeScript
+    // entry (engines.bun >= 1.4.4) that the managed pnpm runtime cannot run.
     managedInstall: null,
-    manualInstallKind: 'none',
-    manualInstallRecipes: null,
+    manualInstallKind: 'vendor_recipe',
+    manualInstallRecipes: {
+      darwin: [bashCurlPipe('https://omp.sh/install')],
+      linux: [bashCurlPipe('https://omp.sh/install')],
+      win32: [powershellInstall('irm https://omp.sh/install.ps1 | iex')],
+    },
     acceptsJavaScriptFileOverride: false,
     installGuideUrl: 'https://github.com/can1357/oh-my-pi',
     docsUrl: 'https://omp.sh',
+    // `omp update` re-downloads and verifies the standalone binary beside the launcher the
+    // installer created; verified to run to completion with redirected stdin on a vendor-script
+    // install. Bun- or npm-owned omp installs stay outside installPaths so their package manager
+    // keeps ownership of the update.
+    nativeUpdate: {
+      args: ['update'],
+      installPaths: ['.local/bin/omp', 'AppData/Local/omp/omp.exe'],
+    },
   },
   hermes: {
     id: 'hermes',
@@ -585,10 +607,23 @@ export const PROVIDER_CLI_RUNTIME_SPECS: Readonly<Record<AgentId, ProviderCliRun
       { kind: 'homeBinDir', relativeDir: 'AppData/Local/hermes/bin' },
     ],
     sourcePreferenceDefault: 'system-first',
-    // Hermes is a Python install owned by the user (and their gateway); Happier never installs or updates it.
+    // The vendor installer (pinned uv + Python, digest-verified git checkout under
+    // ~/.hermes/hermes-agent, PATH shim in ~/.local/bin) is self-contained, so Happier can run it
+    // with consent. Only its non-interactive form is ever run: `--non-interactive` /
+    // `-NonInteractive` skips the setup and gateway stages, which is also how Happier keeps its
+    // promise never to install, start or restart a Hermes gateway.
+    // `hermes update` is deliberately not offered as a Happier update: the vendor updater also
+    // restarts the running Hermes gateway fleet, which Happier must never do. The user updates
+    // Hermes themselves and Happier keeps attaching to their gateway.
     managedInstall: null,
-    manualInstallKind: 'none',
-    manualInstallRecipes: null,
+    manualInstallKind: 'vendor_recipe',
+    manualInstallRecipes: {
+      darwin: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh')],
+      linux: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh')],
+      // `irm | iex` cannot bind a switch, so the scriptblock form is the only way to reach
+      // install.ps1's -NonInteractive stage skip.
+      win32: [powershellInstall('& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive')],
+    },
     acceptsJavaScriptFileOverride: false,
     installGuideUrl: 'https://github.com/NousResearch/hermes-agent',
     docsUrl: null,

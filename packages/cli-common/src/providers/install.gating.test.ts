@@ -254,6 +254,48 @@ describe('installProviderCli vendor_recipe execution gating', () => {
     }
   });
 
+  /**
+   * Hermes and OMP are vendor-recipe CLIs: the install owner must plan them on every supported
+   * platform and stop at the same consent gate as the other vendor recipes before running anything.
+   */
+  it('plans Hermes and OMP vendor recipes on every supported platform behind the consent gate', async () => {
+    const logDir = await mkdtemp(join(tmpdir(), 'happier-cli-common-install-gating-vendor-'));
+    try {
+      for (const providerId of ['hermes', 'omp'] as const) {
+        for (const platform of ['darwin', 'linux', 'win32'] as const) {
+          const preview = await installProviderCli({
+            providerId,
+            platform,
+            logDir,
+            env: { ...process.env, PATH: '' },
+            skipIfInstalled: false,
+            dryRun: true,
+          });
+          expect(preview.ok, `${providerId}/${platform}`).toBe(true);
+          if (!preview.ok) continue;
+          expect(preview.plan.installMode).toBe('vendor_recipe');
+          expect(preview.plan.commands.length).toBeGreaterThan(0);
+          expect(preview.logPath).toBeNull();
+        }
+
+        const gated = await installProviderCli({
+          providerId,
+          platform: 'linux',
+          logDir,
+          env: { ...process.env, PATH: '' },
+          skipIfInstalled: false,
+        });
+        expect(gated.ok).toBe(false);
+        if (gated.ok) continue;
+        expect(gated.errorCode).toBe('vendor-recipe-disallowed');
+        expect(gated.plan?.installMode).toBe('vendor_recipe');
+        expect(gated.logPath).toBeNull();
+      }
+    } finally {
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+
   it('prepends the managed JavaScript runtime path when installing managed packages', async () => {
     const homeDir = await mkdtemp(join(tmpdir(), 'happier-cli-common-install-runtime-home-'));
     const logDir = await mkdtemp(join(tmpdir(), 'happier-cli-common-install-runtime-log-'));

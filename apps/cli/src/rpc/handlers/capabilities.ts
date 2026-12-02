@@ -42,7 +42,10 @@ import {
     type BackendTargetRefV1,
     type ConnectedServiceBindingsV1,
 } from '@happier-dev/protocol';
-import { invokeProviderCliInstall as invokeSharedProviderCliInstall } from '@/runtime/managedTools/invokeProviderCliInstall';
+import {
+    invokeProviderCliInstall as invokeSharedProviderCliInstall,
+    type ProviderCliInstallInvocationResult,
+} from '@/runtime/managedTools/invokeProviderCliInstall';
 import { existsSync, statSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
 import os from 'node:os';
@@ -323,6 +326,20 @@ async function resolveConnectedServiceProbeEnvironment(params: Readonly<{
     };
 }
 
+function logProviderCliInstallRefusal(
+    agentId: AgentCatalogEntry['id'],
+    refusal: Extract<ProviderCliInstallInvocationResult, { ok: false }>,
+): void {
+    if (refusal.errorCode !== 'install-not-available') return;
+    // A refused install writes no provider-installs log and spawns nothing, so without this line
+    // the only trace of "Happier does not manage this CLI here" is a client-side error copy.
+    logger.infoFile('[capabilities] Provider CLI install refused', {
+        agentId,
+        platform: process.platform,
+        code: refusal.errorCode,
+    });
+}
+
 async function invokeProviderCliInstall(
     agentId: AgentCatalogEntry['id'],
     params?: Record<string, unknown>,
@@ -346,6 +363,7 @@ async function invokeProviderCliInstall(
         });
 
         if (!preview.ok) {
+            logProviderCliInstallRefusal(agentId, preview);
             return {
                 ok: false,
                 error: { message: preview.errorMessage, code: preview.errorCode },
@@ -376,6 +394,7 @@ async function invokeProviderCliInstall(
     });
 
     if (!result.ok) {
+        logProviderCliInstallRefusal(agentId, result);
         return {
             ok: false,
             error: { message: result.errorMessage, code: result.errorCode },

@@ -172,6 +172,28 @@ describe('resolveProviderCliCommandCandidates', () => {
     }
   });
 
+  /**
+   * The official omp installer puts the binary in $HOME/.local/bin, which is usually not on a
+   * daemon's PATH; discovery must still find it after a Happier-run vendor install.
+   */
+  it('finds the omp binary the official installer installs outside PATH', () => {
+    if (process.platform === 'win32') return;
+    const root = mkdtempSync(join(tmpdir(), 'happier-omp-vendor-resolution-'));
+    const vendorDir = join(root, '.local', 'bin');
+    const vendorBinary = join(vendorDir, 'omp');
+    try {
+      mkdirSync(vendorDir, { recursive: true });
+      writeFileSync(vendorBinary, '#!/bin/sh\nexit 0\n', 'utf8');
+      chmodSync(vendorBinary, 0o755);
+
+      expect(resolveProviderCliCommand('omp', {
+        processEnv: { PATH: '', HOME: root, USERPROFILE: root },
+      })).toEqual({ source: 'system', command: vendorBinary });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('classifies only an explicit path when an override is configured', () => {
     if (process.platform === 'win32') return;
     const root = mkdtempSync(join(tmpdir(), 'happier-provider-override-candidate-'));
