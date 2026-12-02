@@ -3845,6 +3845,7 @@ export const de: TranslationStructure = {
             confirmInstallConfirm: 'Installieren',
             confirmReinstallConfirm: 'Neu installieren',
             noMachineSelected: 'Kein Rechner gewählt.',
+            installNotManaged: 'Happier verwaltet diese CLI auf diesem Rechner nicht — installiere sie mit dem Installationsprogramm des Anbieters (siehe Installationsanleitung).',
             installNotSupported: 'Installation wird auf diesem Rechner nicht unterstützt.',
             installFailed: 'Installation fehlgeschlagen.',
             installed: 'Installiert.',

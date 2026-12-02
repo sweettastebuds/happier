@@ -71,6 +71,36 @@ describe('useProviderCliInstallQueue', () => {
         expect(capabilitiesState.invoke.mock.calls[0]?.[1]?.id).toBe('cli.cursor');
     });
 
+    /**
+     * "Happier does not manage this CLI here" is a refusal, not an install failure: it must not be
+     * reported as failed or offered as a retry (the same error codes the per-provider page uses).
+     */
+    it('reports a refused install as not-installable instead of failed', async () => {
+        capabilitiesState.invoke.mockResolvedValueOnce({
+            supported: true,
+            response: {
+                ok: false,
+                error: { code: 'install-not-available', message: 'No auto-install recipe available for kiro on linux.' },
+            },
+        });
+
+        const hook = await renderHook(() => useProviderCliInstallQueue({
+            machineId: 'machine-1',
+            serverId: 'server-a',
+            providerIds: ['kiro'],
+            providerDetectKeys: { kiro: 'kiro-cli' },
+            installedByProviderId: { kiro: false },
+        }));
+
+        let summary: { installedProviderIds: string[]; failedProviderIds: string[] } | null = null;
+        await act(async () => {
+            summary = await hook.getCurrent().start();
+        });
+
+        expect(summary).toEqual({ installedProviderIds: [], failedProviderIds: [] });
+        expect(hook.getCurrent().resolveStatus('kiro').status).toBe('not-installable');
+    });
+
     it('can retry a failed provider without rerunning the full queue', async () => {
         capabilitiesState.invoke
             .mockResolvedValueOnce({ supported: true, response: { ok: false, error: { message: 'boom' } } })

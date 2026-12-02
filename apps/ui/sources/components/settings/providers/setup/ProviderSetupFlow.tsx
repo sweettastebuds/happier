@@ -12,6 +12,7 @@ import { ActionCard } from '@/components/ui/cards/ActionCard';
 import { Item } from '@/components/ui/lists/Item';
 import { ItemGroup } from '@/components/ui/lists/ItemGroup';
 import { useCLIDetection } from '@/hooks/auth/useCLIDetection';
+import { PROVIDER_INSTALL_NOT_MANAGED_MESSAGE_KEY } from '@/hooks/machine/providerInstallRefusal';
 import { Modal } from '@/modal';
 import { useMachine } from '@/sync/domains/state/storage';
 import { getActiveServerId } from '@/sync/domains/server/serverProfiles';
@@ -53,6 +54,7 @@ function buildInstallStepDetail(stepState: ProviderCliInstallStatus): string | u
     if (stepState === 'queued') return t('settingsNotifications.badges.queuedTitle');
     if (stepState === 'installing') return t('settingsProviders.setup.activeStatus');
     if (stepState === 'installed') return t('settingsProviders.cliInstaller.installed');
+    if (stepState === 'not-installable') return t(PROVIDER_INSTALL_NOT_MANAGED_MESSAGE_KEY);
     if (stepState === 'failed') return t('settingsProviders.cliInstaller.installFailed');
     return undefined;
 }
@@ -150,41 +152,57 @@ export const ProviderSetupFlow = React.memo(function ProviderSetupFlow(props: Re
                     const stepState = resolveProviderStepState({ providerId, queueState });
                     const installStatus = installQueue.resolveStatus(providerId).status;
                     const canRetryInstall = installQueue.state.hasStarted && !installQueue.state.isRunning && installStatus === 'failed';
+                    // A refusal needs a way forward in the same breath: the row says Happier does not
+                    // manage this CLI, the guide row below it hands over the provider's install guide.
+                    const installGuideUrl = installStatus === 'not-installable' ? core.cli.installBanner.guideUrl : null;
                     return (
-                        <Item
-                            key={providerId}
-                            testID={`provider-setup-option-${providerId}`}
-                            title={t(core.displayNameKey)}
-                            subtitle={installQueue.state.hasStarted ? buildInstallStepDetail(installStatus) : buildProviderStepDetail(stepState)}
-                            selected={selected}
-                            showChevron={false}
-                            disabled={installQueue.state.hasStarted ? (installQueue.state.isRunning || !canRetryInstall) : Boolean(queueState)}
-                            icon={<AgentIcon agentId={providerId} size={24} color={theme.colors.text.secondary} />}
-                            rightElement={
-                                installQueue.state.hasStarted
-                                    ? installStatus === 'installing'
-                                        ? <ActivitySpinner size="small" color={theme.colors.text.secondary} />
-                                        : installStatus === 'installed'
+                        <React.Fragment key={providerId}>
+                            <Item
+                                testID={`provider-setup-option-${providerId}`}
+                                title={t(core.displayNameKey)}
+                                subtitle={installQueue.state.hasStarted ? buildInstallStepDetail(installStatus) : buildProviderStepDetail(stepState)}
+                                selected={selected}
+                                showChevron={false}
+                                disabled={installQueue.state.hasStarted ? (installQueue.state.isRunning || !canRetryInstall) : Boolean(queueState)}
+                                icon={<AgentIcon agentId={providerId} size={24} color={theme.colors.text.secondary} />}
+                                rightElement={
+                                    installQueue.state.hasStarted
+                                        ? installStatus === 'installing'
+                                            ? <ActivitySpinner size="small" color={theme.colors.text.secondary} />
+                                            : installStatus === 'installed'
+                                                ? <Icon name="check-circle" size={20} color={theme.colors.accent.blue} />
+                                                : installStatus === 'failed'
+                                                    ? <Icon name="warning-circle" size={20} color={theme.colors.text.secondary} />
+                                                    : installStatus === 'not-installable'
+                                                        ? <Icon name="info" size={20} color={theme.colors.text.secondary} />
+                                                        : installStatus === 'queued'
+                                                            ? <Icon name="clock" size={20} color={theme.colors.text.secondary} />
+                                                            : undefined
+                                        : selected
                                             ? <Icon name="check-circle" size={20} color={theme.colors.accent.blue} />
-                                            : installStatus === 'failed'
-                                                ? <Icon name="warning-circle" size={20} color={theme.colors.text.secondary} />
-                                                : installStatus === 'queued'
-                                                    ? <Icon name="clock" size={20} color={theme.colors.text.secondary} />
-                                                    : undefined
-                                    : selected
-                                        ? <Icon name="check-circle" size={20} color={theme.colors.accent.blue} />
-                                        : undefined
-                            }
-                            onPress={async () => {
-                                if (installQueue.state.hasStarted) {
-                                    if (canRetryInstall) {
-                                        await installQueue.retry(providerId);
-                                    }
-                                    return;
+                                            : undefined
                                 }
-                                toggleProvider(providerId);
-                            }}
-                        />
+                                onPress={async () => {
+                                    if (installQueue.state.hasStarted) {
+                                        if (canRetryInstall) {
+                                            await installQueue.retry(providerId);
+                                        }
+                                        return;
+                                    }
+                                    toggleProvider(providerId);
+                                }}
+                            />
+                            {installGuideUrl ? (
+                                <Item
+                                    testID={`provider-setup-install-guide-${providerId}`}
+                                    title={t('settingsProviders.setupGuideUrlTitle')}
+                                    subtitle={installGuideUrl}
+                                    icon={<Icon name="link" size={29} color={theme.colors.text.secondary} />}
+                                    mode="info"
+                                    copy={installGuideUrl}
+                                />
+                            ) : null}
+                        </React.Fragment>
                     );
                 })}
             </ItemGroup>

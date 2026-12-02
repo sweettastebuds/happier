@@ -3,8 +3,13 @@ import * as React from 'react';
 import type { AgentId } from '@/agents/catalog/catalog';
 import { machineCapabilitiesInvoke } from '@/sync/ops';
 import type { CapabilityId, CapabilitiesInvokeResponse } from '@/sync/api/capabilities/capabilitiesProtocol';
+import { isProviderInstallRefusalCode } from '@/hooks/machine/providerInstallRefusal';
 
-export type ProviderCliInstallStatus = 'idle' | 'queued' | 'installing' | 'installed' | 'failed';
+/**
+ * `not-installable` is terminal and separate from `failed`: the machine said Happier does not manage
+ * this CLI here, so retrying would only ask the same question again.
+ */
+export type ProviderCliInstallStatus = 'idle' | 'queued' | 'installing' | 'installed' | 'failed' | 'not-installable';
 
 export type ProviderCliInstallResult = Readonly<{
     status: ProviderCliInstallStatus;
@@ -147,7 +152,12 @@ export function useProviderCliInstallQueue(params: Readonly<{
             }
 
             if (!result.response.ok) {
-                setStatus(providerId, { status: 'failed', logPath: result.response.logPath ?? null, failureReason: 'invoke-error' });
+                const logPath = result.response.logPath ?? null;
+                if (isProviderInstallRefusalCode(result.response.error.code)) {
+                    setStatus(providerId, { status: 'not-installable', logPath, failureReason: null });
+                    continue;
+                }
+                setStatus(providerId, { status: 'failed', logPath, failureReason: 'invoke-error' });
                 failedProviderIds.push(providerId);
                 continue;
             }

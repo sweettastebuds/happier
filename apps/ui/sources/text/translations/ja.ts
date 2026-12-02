@@ -4438,6 +4438,7 @@ localTailscale: {
         confirmInstallConfirm: "インストール",
         confirmReinstallConfirm: "再インストール",
         noMachineSelected: "マシンが選択されていません。",
+        installNotManaged: "Happier はこのマシンでこの CLI を管理しません。プロバイダーのインストーラーでインストールしてください（インストールガイドを参照）。",
         installNotSupported: "このマシンではインストールに対応していません。",
         installFailed: "インストールに失敗しました。",
         installed: "インストール済み。",

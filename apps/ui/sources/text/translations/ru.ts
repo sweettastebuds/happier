@@ -4088,6 +4088,7 @@ export const ru: TranslationStructure = {
       confirmInstallConfirm: "Установить",
       confirmReinstallConfirm: "Переустановить",
       noMachineSelected: "Машина не выбрана.",
+      installNotManaged: "Happier не управляет этим CLI на этой машине — установите его с помощью установщика поставщика (см. руководство по установке).",
       installNotSupported: "Установка не поддерживается на этой машине.",
       installFailed: "Установка не удалась.",
       installed: "Установлено.",

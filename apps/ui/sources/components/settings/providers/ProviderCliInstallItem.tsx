@@ -4,6 +4,10 @@ import { useUnistyles } from 'react-native-unistyles';
 
 import { Item } from '@/components/ui/lists/Item';
 import type { CapabilityInstallability } from '@/hooks/machine/useCapabilityInstallability';
+import {
+    PROVIDER_INSTALL_NOT_MANAGED_MESSAGE_KEY,
+    isProviderInstallRefusalCode,
+} from '@/hooks/machine/providerInstallRefusal';
 import { useMachineCapabilityInvokeWithAlerts } from '@/hooks/machine/useMachineCapabilityInvokeWithAlerts';
 import { Modal } from '@/modal';
 import type { CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
@@ -89,6 +93,11 @@ export function ProviderCliInstallItem(props: ProviderCliInstallItemProps) {
                             reason === 'not-supported'
                                 ? t('settingsProviders.cliInstaller.installNotSupported')
                                 : t('settingsProviders.cliInstaller.installFailed'),
+                        // The row is enabled from a cached installability probe; if the machine still
+                        // refuses the install, say "not managed here" instead of "failed".
+                        formatErrorMessage: (error) => isProviderInstallRefusalCode(error.code)
+                            ? t(PROVIDER_INSTALL_NOT_MANAGED_MESSAGE_KEY)
+                            : error.message,
                         successMessage: t('settingsProviders.cliInstaller.installed'),
                         successWithLogPath: (logPath) => t('settingsProviders.cliInstaller.logPath', { logPath }),
                     },

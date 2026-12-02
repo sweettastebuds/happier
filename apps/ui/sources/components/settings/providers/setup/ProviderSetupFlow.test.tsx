@@ -3,14 +3,15 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createModalModuleMock, renderScreen } from '@/dev/testkit';
+import type { MachineCapabilitiesInvokeResult } from '@/sync/ops';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const tauriDesktopState = vi.hoisted(() => ({ value: true }));
 const capabilitiesState = vi.hoisted(() => ({
-    invoke: vi.fn(async () => ({
-        supported: true as const,
-        response: { ok: true as const, result: null },
+    invoke: vi.fn(async (): Promise<MachineCapabilitiesInvokeResult> => ({
+        supported: true,
+        response: { ok: true, result: null },
     })),
 }));
 
@@ -225,5 +226,59 @@ describe('ProviderSetupFlow', () => {
         const icon = option?.props.icon as React.ReactElement<Record<string, unknown>>;
         expect(typeof icon.type === 'function' ? icon.type.name : icon.type).toBe('AgentIcon');
         expect(icon.props.agentId).toBe('cursor');
+    });
+
+    /**
+     * A refusal has to read as "Happier does not manage this CLI here", never as "Install failed".
+     */
+    it('presents a refused install as unmanaged rather than a failure', async () => {
+        capabilitiesState.invoke.mockResolvedValueOnce({
+            supported: true,
+            response: {
+                ok: false,
+                error: { code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' },
+            },
+        });
+
+        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
+        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+            providerIds: ['codex'],
+        }));
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+
+        const option = screen.findByTestId('provider-setup-option-codex');
+        expect(option?.props.subtitle).toBe('settingsProviders.cliInstaller.installNotManaged');
+        expect(option?.props.subtitle).not.toBe('settingsProviders.cliInstaller.installFailed');
+        // Nothing to retry: the machine will answer the same way next time.
+        expect(option?.props.disabled).toBe(true);
+    });
+
+    /**
+     * A refusal must not end in a dead end: the flow hands over the provider's own install guide,
+     * taken from the registry rather than a second copy of the URL.
+     */
+    it('offers the provider install guide once an install is refused', async () => {
+        capabilitiesState.invoke.mockResolvedValueOnce({
+            supported: true,
+            response: {
+                ok: false,
+                error: { code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' },
+            },
+        });
+
+        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
+        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+            providerIds: ['codex'],
+        }));
+
+        expect(screen.findByTestId('provider-setup-install-guide-codex')).toBeNull();
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+
+        const guide = screen.findByTestId('provider-setup-install-guide-codex');
+        // Read the expected URL from the registry the component consumes, not a second copy of it.
+        const { getAgentCore } = await import('@/agents/catalog/catalog');
+        expect(guide?.props.subtitle).toBe(getAgentCore('codex').cli.installBanner.guideUrl);
     });
 });

@@ -4027,6 +4027,7 @@ export const zhHans: TranslationStructure = {
       confirmInstallConfirm: "安装",
       confirmReinstallConfirm: "重新安装",
       noMachineSelected: "未选择机器。",
+      installNotManaged: "Happier 不在此机器上管理此 CLI，请使用供应商自带的安装程序安装（参见安装指南）。",
       installNotSupported: "此机器不支持安装。",
       installFailed: "安装失败。",
       installed: "已安装。",

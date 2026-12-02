@@ -159,4 +159,38 @@ describe('ProviderCliInstallItem', () => {
         expect(modalConfirmMock).not.toHaveBeenCalled();
         expect(invokeWithAlertsMock).not.toHaveBeenCalled();
     });
+
+    /**
+     * Defense in depth for a cached installability probe that went stale: a refusal answers with the
+     * "Happier does not manage this CLI here" copy, while a real failure keeps the machine's message.
+     */
+    it('maps an install refusal in the error alert to the unmanaged copy', async () => {
+        modalConfirmMock.mockResolvedValueOnce(true);
+        invokeWithAlertsMock.mockResolvedValueOnce({
+            supported: true,
+            response: {
+                ok: false,
+                error: { code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' },
+            },
+        });
+
+        const { ProviderCliInstallItem } = await import('./ProviderCliInstallItem');
+
+        const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
+            machineId: 'm1',
+            capabilityId: 'cli.codex',
+            providerTitle: 'Codex',
+            installed: false,
+        }));
+
+        const item = screen.findByType('Item');
+        await pressTestInstanceAsync(item, 'ProviderCliInstallItem');
+
+        const alerts = invokeWithAlertsMock.mock.calls[0]?.[0]?.alerts as {
+            formatErrorMessage: (error: { message: string; code?: string }) => string;
+        };
+        expect(alerts.formatErrorMessage({ code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' }))
+            .toBe('settingsProviders.cliInstaller.installNotManaged');
+        expect(alerts.formatErrorMessage({ message: 'installer exited with 1' })).toBe('installer exited with 1');
+    });
 });

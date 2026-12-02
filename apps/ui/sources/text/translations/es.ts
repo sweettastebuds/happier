@@ -4135,6 +4135,7 @@ export const es: TranslationStructure = {
         confirmInstallConfirm: "Instalar",
         confirmReinstallConfirm: "Reinstalar",
         noMachineSelected: "No se seleccionó ninguna máquina.",
+        installNotManaged: "Happier no gestiona esta CLI en esta máquina; instálala con el instalador del proveedor (consulta su guía de instalación).",
         installNotSupported: "La instalación no está soportada en esta máquina.",
         installFailed: "La instalación falló.",
         installed: "Instalado.",

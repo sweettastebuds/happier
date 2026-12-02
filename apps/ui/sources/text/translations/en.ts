@@ -3846,6 +3846,7 @@ export const en = {
             confirmInstallConfirm: 'Install',
             confirmReinstallConfirm: 'Reinstall',
             noMachineSelected: 'No machine selected.',
+            installNotManaged: 'Happier doesn’t manage this CLI on this machine — install it with the provider’s own installer (see its install guide).',
             installNotSupported: 'Install not supported on this machine.',
             installFailed: 'Install failed.',
             installed: 'Installed.',

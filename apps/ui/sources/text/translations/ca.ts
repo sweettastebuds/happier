@@ -3934,6 +3934,7 @@ export const ca: TranslationStructure = {
                 confirmInstallConfirm: 'Instal·la',
                 confirmReinstallConfirm: 'Reinstal·la',
                 noMachineSelected: 'No s\'ha seleccionat cap màquina.',
+                installNotManaged: "Happier no gestiona aquesta CLI en aquesta màquina; instal·la-la amb l'instal·lador del proveïdor (consulta la guia d'instal·lació).",
                 installNotSupported: 'La instal·lació no és compatible en aquesta màquina.',
                 installFailed: 'La instal·lació ha fallat.',
                 installed: 'Instal·lat.',
