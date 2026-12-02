@@ -9,18 +9,89 @@ terminal UI uses (`hermes-gateway-v1`). It does not use ACP.
 
 This agent is experimental and ships in the next Happier version.
 
-## What you need first
+## Install the Hermes CLI
 
-Install Hermes from the
-[official repository](https://github.com/NousResearch/hermes-agent) and start
-your Hermes gateway yourself. Happier only connects to a gateway that is already
-running. It never starts, restarts, or stops one.
+Happier can run Nous Research's official installer for you on macOS, Linux and
+Windows, or you can install the CLI yourself. What Happier will not do is start
+the gateway — see [the gateway stays yours](#the-gateway-stays-yours).
+
+### Let Happier install it
+
+Open **Settings → AI & Agents → AI backends → Hermes Agent** on the machine that
+will run sessions and choose **Install**. Happier asks you to confirm first,
+because this step runs the vendor's own installer commands on that machine, then
+links the install log next to the result. The same action is on the CLI:
+
+```bash
+happier install provider hermes
+hermes --version
+```
+
+`--dry-run` prints what would run and installs nothing; `--force` re-runs the
+installer when a `hermes` is already present.
+
+Happier always runs the installer in its non-interactive form
+(`--non-interactive`, or `-NonInteractive` on Windows). That is deliberate: the
+non-interactive path installs the CLI and stops, skipping the installer's
+first-run setup and gateway stages, because Happier never installs, starts,
+restarts, or stops a Hermes gateway.
+
+### Install it yourself
+
+Use the vendor's official installer:
+
+```bash
+curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://hermes-agent.nousresearch.com/install.ps1 | iex
+```
+
+The shell installer pins its own `uv` and Python, keeps the checkout under
+`~/.hermes/hermes-agent`, and leaves a `hermes` shim in `~/.local/bin`; the
+PowerShell installer puts it under `%LOCALAPPDATA%\hermes`. Run it yourself in a
+terminal and it also offers Hermes's own first-run setup, which is Hermes's
+business rather than Happier's.
+
+If you prefer to track the published Python package instead of the git checkout,
+[`uv`](https://docs.astral.sh/uv/concepts/tools/) works too and puts `hermes` in
+the same `~/.local/bin`:
+
+```bash
+uv tool install hermes-agent
+```
+
+Happier checks `PATH` first and then looks in those vendor locations, so any of
+these installs is picked up — restart the Happier daemon after installing.
+
+### The gateway stays yours
+
+<Callout type="warn" title="Installing the CLI does not start a gateway">
+A Hermes session needs a running Hermes gateway on that machine, on the profile
+you choose. Happier only attaches to one that is already up and never starts,
+restarts, or stops it, so start your gateway with Hermes's own commands before
+your first session.
+</Callout>
 
 Happier asks the `hermes` CLI for a one-time connection ticket
 (`hermes -p <profile> gateway attach --json`) every time it connects. If no
 gateway is running, or it is starting, draining, inaccessible, on a different
 profile, or incompatible, Happier tells you so and asks you to start or update
 your Hermes gateway.
+
+### Update ownership
+
+Happier installs Hermes but never updates it. The vendor's `hermes update` also
+restarts the running Hermes gateway fleet, and gateway lifecycle is exactly what
+Happier keeps its hands off — so the app never offers to update Hermes for you.
+Update Hermes yourself following
+the
+[official repository](https://github.com/NousResearch/hermes-agent), restart the
+gateway when the vendor's guidance says to, and Happier keeps attaching to
+whichever gateway you are running.
 
 ## Profiles
 
