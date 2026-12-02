@@ -4157,6 +4157,7 @@ export const pl: TranslationStructure = {
           `Zainstaluj ponownie ${provider} CLI`,
         autoInstallUnavailable:
           "Automatyczna instalacja nie jest dostępna dla tej maszyny.",
+        notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier nie zarządza CLI ${provider}. Zainstaluj je samodzielnie: ${url}`,
         installSubtitle:
           "Instaluje CLI dostawcy na wybranej maszynie (best-effort).",
         reinstallSubtitle:
@@ -4168,7 +4169,6 @@ export const pl: TranslationStructure = {
         confirmInstallConfirm: "Zainstaluj",
         confirmReinstallConfirm: "Zainstaluj ponownie",
         noMachineSelected: "Nie wybrano maszyny.",
-        installNotManaged: "Happier nie zarządza tą CLI na tej maszynie — zainstaluj ją za pomocą instalatora dostawcy (zobacz przewodnik instalacji).",
         installNotSupported: "Instalacja nie jest obsługiwana na tej maszynie.",
         installFailed: "Instalacja nie powiodła się.",
         installed: "Zainstalowano.",

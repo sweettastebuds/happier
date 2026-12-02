@@ -227,11 +227,25 @@ describe('ProviderSetupFlow', () => {
         expect(typeof icon.type === 'function' ? icon.type.name : icon.type).toBe('AgentIcon');
         expect(icon.props.agentId).toBe('cursor');
     });
+    it('does not offer install for a provider Happier has no managed install for, and points to its guide', async () => {
+        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
+        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+            providerIds: ['codex', 'kiro'],
+        }));
+
+        const kiro = screen.findByTestId('provider-setup-option-kiro');
+        expect(kiro?.props.selected).toBe(false);
+        expect(kiro?.props.subtitle).toBe('settingsProviders.cliInstaller.notManaged');
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+        expect(capabilitiesState.invoke.mock.calls.map((call) => ((call as unknown[])[1] as { id?: string } | undefined)?.id)).toEqual(['cli.codex']);
+    });
 
     /**
-     * A refusal has to read as "Happier does not manage this CLI here", never as "Install failed".
+     * A spec-managed provider can still be refused by the daemon on this machine (for example a
+     * platform with no recipe). That response must read as unmanaged, never as "Install failed".
      */
-    it('presents a refused install as unmanaged rather than a failure', async () => {
+    it('presents a daemon-refused install as unmanaged rather than a failure', async () => {
         capabilitiesState.invoke.mockResolvedValueOnce({
             supported: true,
             response: {
@@ -248,37 +262,7 @@ describe('ProviderSetupFlow', () => {
         await screen.pressByTestIdAsync('provider-setup-start-card');
 
         const option = screen.findByTestId('provider-setup-option-codex');
-        expect(option?.props.subtitle).toBe('settingsProviders.cliInstaller.installNotManaged');
+        expect(option?.props.subtitle).toBe('settingsProviders.cliInstaller.notManaged');
         expect(option?.props.subtitle).not.toBe('settingsProviders.cliInstaller.installFailed');
-        // Nothing to retry: the machine will answer the same way next time.
-        expect(option?.props.disabled).toBe(true);
-    });
-
-    /**
-     * A refusal must not end in a dead end: the flow hands over the provider's own install guide,
-     * taken from the registry rather than a second copy of the URL.
-     */
-    it('offers the provider install guide once an install is refused', async () => {
-        capabilitiesState.invoke.mockResolvedValueOnce({
-            supported: true,
-            response: {
-                ok: false,
-                error: { code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' },
-            },
-        });
-
-        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
-        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
-            providerIds: ['codex'],
-        }));
-
-        expect(screen.findByTestId('provider-setup-install-guide-codex')).toBeNull();
-
-        await screen.pressByTestIdAsync('provider-setup-start-card');
-
-        const guide = screen.findByTestId('provider-setup-install-guide-codex');
-        // Read the expected URL from the registry the component consumes, not a second copy of it.
-        const { getAgentCore } = await import('@/agents/catalog/catalog');
-        expect(guide?.props.subtitle).toBe(getAgentCore('codex').cli.installBanner.guideUrl);
     });
 });

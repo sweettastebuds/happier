@@ -71,7 +71,7 @@ describe('capabilities.invoke cli.<agent> install', () => {
     const refusal = await call<InvokeResult, Record<string, unknown>>(RPC_METHODS.CAPABILITIES_INVOKE, {
       id: 'cli.kiro',
       method: 'install',
-      params: { dryRun: true },
+      params: {},
     });
 
     expect(refusal).toMatchObject({ ok: false, error: { code: 'install-not-available' } });
@@ -81,8 +81,7 @@ describe('capabilities.invoke cli.<agent> install', () => {
     expect(refusalLine, 'expected a daemon log record for the refused install').toBeDefined();
     expect(JSON.parse(refusalLine!.slice(refusalLine!.indexOf('{')))).toMatchObject({
       agentId: 'kiro',
-      code: 'install-not-available',
-      platform: process.platform,
+      errorCode: 'install-not-available',
     });
   });
 

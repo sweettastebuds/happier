@@ -3,18 +3,15 @@ import * as React from 'react';
 import type { AgentId } from '@/agents/catalog/catalog';
 import { machineCapabilitiesInvoke } from '@/sync/ops';
 import type { CapabilityId, CapabilitiesInvokeResponse } from '@/sync/api/capabilities/capabilitiesProtocol';
+import { isProviderCliInstallManaged } from '@happier-dev/agents';
 import { isProviderInstallRefusalCode } from '@/hooks/machine/providerInstallRefusal';
 
-/**
- * `not-installable` is terminal and separate from `failed`: the machine said Happier does not manage
- * this CLI here, so retrying would only ask the same question again.
- */
-export type ProviderCliInstallStatus = 'idle' | 'queued' | 'installing' | 'installed' | 'failed' | 'not-installable';
+export type ProviderCliInstallStatus = 'idle' | 'queued' | 'installing' | 'installed' | 'failed';
 
 export type ProviderCliInstallResult = Readonly<{
     status: ProviderCliInstallStatus;
     logPath: string | null;
-    failureReason: 'not-supported' | 'error' | 'invoke-error' | null;
+    failureReason: 'not-supported' | 'error' | 'invoke-error' | 'not-managed' | null;
 }>;
 
 export type ProviderCliInstallQueueSummary = Readonly<{
@@ -120,6 +117,12 @@ export function useProviderCliInstallQueue(params: Readonly<{
                 continue;
             }
 
+            if (!isProviderCliInstallManaged(providerId)) {
+                setStatus(providerId, { status: 'failed', logPath: null, failureReason: 'not-managed' });
+                failedProviderIds.push(providerId);
+                continue;
+            }
+
             setStatus(providerId, { status: 'installing', logPath: null, failureReason: null });
 
             let result: { ok: true; response: CapabilitiesInvokeResponse } | { ok: false; reason: 'not-supported' | 'error' };
@@ -152,12 +155,11 @@ export function useProviderCliInstallQueue(params: Readonly<{
             }
 
             if (!result.response.ok) {
-                const logPath = result.response.logPath ?? null;
-                if (isProviderInstallRefusalCode(result.response.error.code)) {
-                    setStatus(providerId, { status: 'not-installable', logPath, failureReason: null });
-                    continue;
-                }
-                setStatus(providerId, { status: 'failed', logPath, failureReason: 'invoke-error' });
+                setStatus(providerId, {
+                    status: 'failed',
+                    logPath: result.response.logPath ?? null,
+                    failureReason: isProviderInstallRefusalCode(result.response.error.code) ? 'not-managed' : 'invoke-error',
+                });
                 failedProviderIds.push(providerId);
                 continue;
             }

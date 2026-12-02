@@ -4077,6 +4077,7 @@ export const ru: TranslationStructure = {
       reinstallTitle: ({ provider }: { provider: string }) =>
         `Переустановить ${provider} CLI`,
       autoInstallUnavailable: "Авто-установка недоступна для этой машины.",
+      notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier не управляет CLI ${provider}. Установите её самостоятельно: ${url}`,
       installSubtitle:
         "Устанавливает CLI провайдера на выбранной машине (best-effort).",
       reinstallSubtitle:
@@ -4088,7 +4089,6 @@ export const ru: TranslationStructure = {
       confirmInstallConfirm: "Установить",
       confirmReinstallConfirm: "Переустановить",
       noMachineSelected: "Машина не выбрана.",
-      installNotManaged: "Happier не управляет этим CLI на этой машине — установите его с помощью установщика поставщика (см. руководство по установке).",
       installNotSupported: "Установка не поддерживается на этой машине.",
       installFailed: "Установка не удалась.",
       installed: "Установлено.",

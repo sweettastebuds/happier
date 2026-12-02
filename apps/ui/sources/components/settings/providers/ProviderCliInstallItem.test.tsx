@@ -56,6 +56,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
                     machineId: 'm1',
                     capabilityId: 'cli.codex',
+                    providerId: 'codex',
                     providerTitle: 'Codex',
                     installed: false,
                 }));
@@ -80,6 +81,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
                     machineId: 'm1',
                     capabilityId: 'cli.codex',
+                    providerId: 'codex',
                     providerTitle: 'Codex',
                     installed: true,
                     managedInstalled: false,
@@ -105,6 +107,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
                     machineId: 'm1',
                     capabilityId: 'cli.codex',
+                    providerId: 'codex',
                     providerTitle: 'Codex',
                     installed: true,
                     managedInstalled: true,
@@ -129,6 +132,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
                     machineId: 'm1',
                     capabilityId: 'cli.codex',
+                    providerId: 'codex',
                     providerTitle: 'Codex',
                     installed: false,
                 }));
@@ -148,6 +152,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
             machineId: 'm1',
             capabilityId: 'cli.opencode',
+            providerId: 'opencode',
             providerTitle: 'OpenCode',
             installed: false,
             installability: { kind: 'not-installable' },
@@ -179,6 +184,7 @@ describe('ProviderCliInstallItem', () => {
         const screen = await renderScreen(React.createElement(ProviderCliInstallItem, {
             machineId: 'm1',
             capabilityId: 'cli.codex',
+            providerId: 'codex',
             providerTitle: 'Codex',
             installed: false,
         }));
@@ -190,7 +196,7 @@ describe('ProviderCliInstallItem', () => {
             formatErrorMessage: (error: { message: string; code?: string }) => string;
         };
         expect(alerts.formatErrorMessage({ code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' }))
-            .toBe('settingsProviders.cliInstaller.installNotManaged');
+            .toMatchObject({ key: 'settingsProviders.cliInstaller.notManaged' });
         expect(alerts.formatErrorMessage({ message: 'installer exited with 1' })).toBe('installer exited with 1');
     });
 });

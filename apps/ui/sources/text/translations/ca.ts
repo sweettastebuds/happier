@@ -3924,6 +3924,7 @@ export const ca: TranslationStructure = {
                 installTitle: ({ provider }: { provider: string }) => `Instal·la el CLI de ${provider}`,
                 reinstallTitle: ({ provider }: { provider: string }) => `Reinstal·la el CLI de ${provider}`,
                 autoInstallUnavailable: 'La instal·lació automàtica no està disponible per a aquesta màquina.',
+                notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier no gestiona el CLI de ${provider}. Instal·la'l tu mateix: ${url}`,
                 installSubtitle: 'Instal·la el CLI del proveïdor a la màquina seleccionada (best-effort).',
                 reinstallSubtitle:
                     'Torna a executar l\'instal·lador del proveïdor fins i tot si el CLI ja és present.',
@@ -3934,7 +3935,6 @@ export const ca: TranslationStructure = {
                 confirmInstallConfirm: 'Instal·la',
                 confirmReinstallConfirm: 'Reinstal·la',
                 noMachineSelected: 'No s\'ha seleccionat cap màquina.',
-                installNotManaged: "Happier no gestiona aquesta CLI en aquesta màquina; instal·la-la amb l'instal·lador del proveïdor (consulta la guia d'instal·lació).",
                 installNotSupported: 'La instal·lació no és compatible en aquesta màquina.',
                 installFailed: 'La instal·lació ha fallat.',
                 installed: 'Instal·lat.',
