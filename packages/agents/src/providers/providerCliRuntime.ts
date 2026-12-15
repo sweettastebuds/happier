@@ -126,9 +126,11 @@ function bashCurlPipe(url: string): ProviderCliInstallCommand {
 }
 
 /** A vendor installer whose script takes an explicit non-interactive flag. */
-function bashCurlPipeNonInteractive(url: string): ProviderCliInstallCommand {
-  return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash -s -- --non-interactive`] };
+function bashCurlPipeNonInteractive(url: string, extraFlags: ReadonlyArray<string> = []): ProviderCliInstallCommand {
+  return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash -s -- --non-interactive${extraFlags.map((flag) => ` ${flag}`).join('')}`] };
 }
+
+const HERMES_SKIP_OPTIONAL_TOOLS_FLAGS = ['--skip-browser', '--skip-computer-use'] as const;
 
 function powershellInstall(command: string): ProviderCliInstallCommand {
   return {
@@ -612,17 +614,21 @@ export const PROVIDER_CLI_RUNTIME_SPECS: Readonly<Record<AgentId, ProviderCliRun
     // with consent. Only its non-interactive form is ever run: `--non-interactive` /
     // `-NonInteractive` skips the setup and gateway stages, which is also how Happier keeps its
     // promise never to install, start or restart a Hermes gateway.
+    // `--skip-browser --skip-computer-use` (`-SkipBrowser -SkipComputerUse`) leave out the optional
+    // Chromium and cua-driver downloads (~230 MB): they are agent tools Happier does not use and the
+    // gateway never needs, and with them the install overran the 180 s vendor-recipe budget. The
+    // user can opt back in with `hermes pm install chromium` / `hermes pm install cua-driver`.
     // `hermes update` is deliberately not offered as a Happier update: the vendor updater also
     // restarts the running Hermes gateway fleet, which Happier must never do. The user updates
     // Hermes themselves and Happier keeps attaching to their gateway.
     managedInstall: null,
     manualInstallKind: 'vendor_recipe',
     manualInstallRecipes: {
-      darwin: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh')],
-      linux: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh')],
+      darwin: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh', HERMES_SKIP_OPTIONAL_TOOLS_FLAGS)],
+      linux: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh', HERMES_SKIP_OPTIONAL_TOOLS_FLAGS)],
       // `irm | iex` cannot bind a switch, so the scriptblock form is the only way to reach
       // install.ps1's -NonInteractive stage skip.
-      win32: [powershellInstall('& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive')],
+      win32: [powershellInstall('& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive -SkipBrowser -SkipComputerUse')],
     },
     acceptsJavaScriptFileOverride: false,
     installGuideUrl: 'https://github.com/NousResearch/hermes-agent',

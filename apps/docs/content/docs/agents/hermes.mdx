@@ -36,6 +36,16 @@ non-interactive path installs the CLI and stops, skipping the installer's
 first-run setup and gateway stages, because Happier never installs, starts,
 restarts, or stops a Hermes gateway.
 
+It also passes `--skip-browser --skip-computer-use` (`-SkipBrowser
+-SkipComputerUse` on Windows), so the installer leaves out the optional Chromium
+browser and the computer-use driver (about 230 MB of downloads). Those are
+Hermes agent tools, not part of the CLI or the gateway Happier talks to, and
+fetching them pushed the install past Happier's per-command install time limit
+(180 seconds by default, raised with `HAPPIER_VENDOR_INSTALL_TIMEOUT_MS`). Add
+them later with `hermes pm install chromium` and `hermes pm install cua-driver`
+if you want Hermes's browser or computer-use tools. If an install is cut off,
+run **Install** again: the installer resumes and replaces an unusable checkout.
+
 ### Install it yourself
 
 Use the vendor's official installer:

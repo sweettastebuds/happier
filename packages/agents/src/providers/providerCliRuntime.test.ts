@@ -306,12 +306,15 @@ describe('PROVIDER_CLI_RUNTIME_SPECS', () => {
    * - the omp.sh installers have no prompt on the install path at all (the only `Read-Host` in
    *   `install.ps1` sits on the `-Uninstall`/`-Purge` path and guards on `IsInputRedirected`).
    * Verified against hermes-agent.nousresearch.com/install.sh + install.ps1 and
-   * omp.sh/install + install.ps1 fetched 2026-12-02.
+   * omp.sh/install + install.ps1 fetched 2026-12-02. Hermes re-verified 2026-12-15: `--skip-browser`
+   * / `--skip-computer-use` (`-SkipBrowser` / `-SkipComputerUse`) skip the ~230 MB Chromium and
+   * cua-driver downloads (optional agent tools, `pm install --without`); without them the install
+   * overran the 180 s vendor-recipe budget. The gateway is Python-only and needs neither.
    */
   it('installs Hermes through its official vendor installer on every supported platform', () => {
     const hermesRecipe = {
       cmd: 'bash',
-      args: ['-lc', 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive'],
+      args: ['-lc', 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --non-interactive --skip-browser --skip-computer-use'],
     };
     expect(getProviderCliRuntimeSpec('hermes')).toMatchObject({
       binaryName: 'hermes',
@@ -328,7 +331,7 @@ describe('PROVIDER_CLI_RUNTIME_SPECS', () => {
         '-ExecutionPolicy',
         'Bypass',
         '-Command',
-        '& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive',
+        '& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive -SkipBrowser -SkipComputerUse',
       ],
     }]);
   });
