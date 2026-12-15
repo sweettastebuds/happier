@@ -14,6 +14,7 @@ import {
   type PromptArtifactRecord,
 } from '@/agent/promptLibrary/resolveCliPromptStackSystemAppendBlocks';
 import { resolveCodingProviderBehaviorBlocks } from './providerPromptBehaviorRegistry';
+import { getAgentToolsCapability, resolveAgentIdFromFlavor } from '@happier-dev/agents';
 import { resolveCodingToolDeliveryBlocks } from './toolDeliveryPromptRegistry';
 import { resolveSessionCodingPromptSettings } from './resolveSessionCodingPromptSettings';
 
@@ -37,6 +38,11 @@ type ResolveEffectiveCodingPromptArgs = Readonly<{
   cache?: Map<string, string | null>;
   fetchPromptArtifactRecord?: FetchPromptArtifactRecord;
 }>;
+
+function resolveToolsContextEnv(providerId: string | null | undefined) {
+  const agentId = providerId ? resolveAgentIdFromFlavor(providerId) : null;
+  return agentId ? getAgentToolsCapability(agentId).shellBridgeContextEnv : undefined;
+}
 
 export async function resolveEffectiveCodingPromptText(
   args: ResolveEffectiveCodingPromptArgs,
@@ -66,12 +72,19 @@ export async function resolveEffectiveCodingPromptPlan(
   // tool-delivery appendix consume this merged record so they can never disagree.
   const basePromptSettings = resolveSessionCodingPromptSettings({ settings, profileId: args.profileId });
 
+  // The base blocks name Happier tools only an agent with native tools can call. A shell-bridge agent
+  // gets its rename and memory instructions as bridge commands from the tool-delivery appendix instead
+  // (execution-runs guidance is tool-name generic and stays), and an agent with no Happier tools gets
+  // none of them.
+  const toolDelivery = args.toolDelivery ?? 'native_mcp';
+  const nativeTools = toolDelivery === 'native_mcp';
   const basePlan = buildCodingSessionPromptPlanBaseV1({
     settings: basePromptSettings,
     sessionMetadata: args.sessionMetadata,
     base: args.baseOverride === null ? '' : args.baseOverride,
-    executionRunsFeatureEnabled: args.executionRunsFeatureEnabled === true,
-    memoryRecallGuidanceEnabled,
+    executionRunsFeatureEnabled: args.executionRunsFeatureEnabled === true && toolDelivery !== 'unsupported',
+    memoryRecallGuidanceEnabled: nativeTools && memoryRecallGuidanceEnabled,
+    sessionTitleToolAvailable: nativeTools,
   });
   const stackBlocks = await resolveCliPromptStackSystemAppendBlocks({
     surface: 'coding',
@@ -92,7 +105,6 @@ export async function resolveEffectiveCodingPromptPlan(
     disableTodos: args.disableTodos,
   });
   const toolDeliveryBlocks = (() => {
-    const toolDelivery = args.toolDelivery ?? 'native_mcp';
     const sessionId = typeof args.toolDeliverySessionId === 'string' ? args.toolDeliverySessionId.trim() : '';
     const directory = typeof args.toolDeliveryDirectory === 'string' ? args.toolDeliveryDirectory.trim() : '';
     if (toolDelivery !== 'shell_bridge' || !sessionId || !directory) return [] satisfies PromptBlockV1[];
@@ -100,6 +112,7 @@ export async function resolveEffectiveCodingPromptPlan(
       delivery: toolDelivery,
       sessionId,
       directory,
+      contextEnv: resolveToolsContextEnv(args.providerId),
       // Merged settings (profile override applied): the appendix must honor the same
       // resolved coding-prompt behavior as the base blocks above.
       settings: basePromptSettings,

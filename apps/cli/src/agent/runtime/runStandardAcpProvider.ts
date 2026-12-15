@@ -48,7 +48,7 @@ import { resolveRunnerMcpServers } from '@/mcp/runtime/resolveRunnerMcpServers';
 import { applyRunnerMcpSessionContext } from '@/mcp/runtime/applyRunnerMcpSessionContext';
 import { resolveCliFeatureDecision } from '@/features/featureDecisionService';
 import { resolveCliMemoryRecallGuidanceEnabled } from '@/agent/promptLibrary/resolveCliMemoryRecallGuidanceEnabled';
-import { resolveAgentToolsDelivery } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
+import { resolveAgentToolsDeliveryAsync } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
 import type { AgentToolsDeliveryAvailabilityResolver } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
 import { resolveAttachedRunRuntimeContext } from '@/agent/runtime/resolveAttachedRunRuntimeContext';
 import { configuration } from '@/configuration';
@@ -550,9 +550,10 @@ export async function runStandardAcpProvider(
   keepAliveInterval.unref?.();
 
   const runtimeDirectory = runtimeContext.runtimeDirectory;
-  const toolDelivery = resolveAgentToolsDelivery(policyAgentId, {
+  const toolDelivery = await resolveAgentToolsDeliveryAsync(policyAgentId, {
     directory: runtimeDirectory,
     environmentVariables: process.env,
+    metadata: runtimeContext.sessionMetadataSnapshot ?? runtimeMetadata,
   }, config.resolveToolsDeliveryAvailability);
   const supportsMcpServers = (config.supportsMcpServers ?? true) && toolDelivery === 'native_mcp';
   const mcpSession = applyRunnerMcpSessionContext(session, {

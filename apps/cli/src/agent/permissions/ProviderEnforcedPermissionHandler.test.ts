@@ -626,3 +626,63 @@ describe('ProviderEnforcedPermissionHandler session grant scope (omp approvals)'
     expect(session.agentState.completedRequests['omp-1']?.allowedTools).toBeUndefined();
   });
 });
+
+describe('ProviderEnforcedPermissionHandler Happier tools shell bridge approvals', () => {
+  const respond = (session: FakeSession, id: string, decision: string) =>
+    session.rpcHandlerManager.handlers.get('permission')?.({ id, approved: decision !== 'denied', decision });
+
+  async function bridgeCommand(args: string[]): Promise<string> {
+    const { buildHappierToolsShellBridgeCommand } = await import('@/agent/tools/happierTools/runtime/buildHappierToolsShellBridgeCommand');
+    return buildHappierToolsShellBridgeCommand(args);
+  }
+
+  const renameArgs = ['call', '--session-id', 's1', '--directory', '/work', '--source', 'happier', '--tool', 'change_title', '--args-json', '{"title":"Fix login"}', '--json'];
+
+  it.each([
+    ['hermes approval.request', 'Bash', (command: string) => ({ command, description: 'run' })],
+    ['omp approval select', 'bash', (command: string) => ({ command, prompt: `Allow tool: bash\nCommand: ${command}` })],
+  ])('auto-approves the exact trusted rename command (%s) without prompting', async (_label, toolName, buildInput) => {
+    const session = new FakeSession();
+    const handler = new ProviderEnforcedPermissionHandler(asApiSessionClient(session), { logPrefix: '[Test]' });
+    const command = await bridgeCommand(renameArgs);
+
+    await expect(handler.handleToolCall('b-1', toolName, buildInput(command)))
+      .resolves.toEqual({ decision: 'approved' });
+    expect(session.agentState.requests['b-1']).toBeUndefined();
+  });
+
+  it('auto-approves the trusted list command', async () => {
+    const session = new FakeSession();
+    const handler = new ProviderEnforcedPermissionHandler(asApiSessionClient(session), { logPrefix: '[Test]' });
+    const command = await bridgeCommand(['list', '--session-id', 's1', '--directory', '/work', '--json']);
+    await expect(handler.handleToolCall('b-list', 'Bash', { command })).resolves.toEqual({ decision: 'approved' });
+  });
+
+  it('still prompts for tampered, truncated, redacted or non-allowlisted bridge commands', async () => {
+    const session = new FakeSession();
+    const handler = new ProviderEnforcedPermissionHandler(asApiSessionClient(session), { logPrefix: '[Test]' });
+    const command = await bridgeCommand(renameArgs);
+    const customTool = await bridgeCommand([
+      'call', '--session-id', 's1', '--directory', '/work', '--source', 'custom-mcp', '--tool', 'delete_everything', '--args-json', '{}', '--json',
+    ]);
+    const cases: Record<string, string> = {
+      chained: `${command} && touch /tmp/pwn`,
+      truncated: `${command.slice(0, command.length - 12)}[…12ch elided…]`,
+      redacted: command.replace('Fix login', '***'),
+      // An exact trusted command is still prompted when the provider says the display has no per-call identity.
+      unidentifiable: command,
+      foreignLauncher: command.replace(/^.*?'tools'/, "'happier' 'tools'"),
+      notAllowlisted: customTool,
+    };
+    let index = 0;
+    for (const [label, tampered] of Object.entries(cases)) {
+      const id = `t-${index++}`;
+      // The provider flags redacted/truncated displays as having no per-call identity.
+      const context = label === 'redacted' || label === 'truncated' || label === 'unidentifiable' ? { sessionGrantUnavailable: true } as const : undefined;
+      const pending = handler.handleToolCall(id, 'Bash', { command: tampered }, context);
+      expect(session.agentState.requests[id], label).toBeTruthy();
+      await respond(session, id, 'denied');
+      await expect(pending).resolves.toEqual({ decision: 'denied' });
+    }
+  });
+});

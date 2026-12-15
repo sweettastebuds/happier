@@ -328,7 +328,8 @@ describe('resolveEffectiveCodingPromptText', () => {
     });
 
     expect(out).toContain('Happier tools are available through the CLI bridge');
-    expect(out).toContain('# Session title');
+    // One instruction only: the bridge rename command, not the native-tool base block.
+    expect(out).not.toContain('# Session title');
     expect(out).toContain('change_title');
   });
 
@@ -365,7 +366,8 @@ describe('resolveEffectiveCodingPromptText', () => {
     });
 
     // responseOptions does not affect the appendix; title guidance stays from the global.
-    expect(out).toContain('# Session title');
+    // One instruction only: the bridge rename command, not the native-tool base block.
+    expect(out).not.toContain('# Session title');
     expect(out).toContain('change_title');
     expect(out).not.toContain('# Options');
   });
@@ -507,5 +509,72 @@ describe('resolveEffectiveCodingPromptText', () => {
     expect(out).not.toContain('# Session title');
     expect(out).toContain('# Options');
     expect(out).toContain('<options>');
+  });
+
+  describe('tool delivery contract', () => {
+    const base = {
+      settings: {},
+      profileId: null,
+      toolDeliverySessionId: 'sess-42',
+      toolDeliveryDirectory: '/work/tree',
+      executionRunsFeatureEnabled: true,
+      memoryRecallGuidanceEnabled: true,
+      memoryMachineId: 'machine-7',
+    } as const;
+
+    it.each(['hermes', 'omp', 'cursor'] as const)('asks for no Happier tools when %s delivery is unsupported', async (providerId) => {
+      const prompt = await resolveEffectiveCodingPromptText({
+        ...base,
+        credentials: createCredentials(),
+        providerId,
+        toolDelivery: 'unsupported',
+      });
+      for (const forbidden of ['change_title', 'memory_search', 'Memory recall', 'Happier-Managed Runs', 'happier tools', 'Session title']) {
+        expect(prompt).not.toContain(forbidden);
+      }
+      expect(prompt).toContain('Linked workspace files');
+    });
+
+    it('keeps native MCP guidance unchanged', async () => {
+      const prompt = await resolveEffectiveCodingPromptText({
+        ...base,
+        credentials: createCredentials(),
+        providerId: 'claude',
+        toolDelivery: 'native_mcp',
+      });
+      expect(prompt).toContain('mcp__happier__change_title');
+      expect(prompt).toContain('# Memory recall');
+      expect(prompt).toContain('Happier-Managed Runs');
+    });
+
+    it('gives shell-bridge agents one consistent rename instruction with no native-tool wording', async () => {
+      const prompt = await resolveEffectiveCodingPromptText({
+        ...base,
+        credentials: createCredentials(),
+        providerId: 'omp',
+        toolDelivery: 'shell_bridge',
+      });
+      expect(prompt).toContain("'--session-id' 'sess-42'");
+      expect(prompt).toContain("'--directory' '/work/tree'");
+      expect(prompt).toContain("'--tool' 'change_title'");
+      expect(prompt).toContain('not exposed as native tools');
+      expect(prompt).not.toContain('mcp__happier__change_title');
+      expect(prompt).not.toContain('# Session title');
+      expect(prompt).not.toContain('# Memory recall');
+      expect(prompt).toContain('machine-7');
+      expect(prompt).toContain('Happier-Managed Runs');
+    });
+
+    it('inlines the non-secret Happier context in Hermes bridge commands because the gateway shell has none', async () => {
+      const prompt = await resolveEffectiveCodingPromptText({
+        ...base,
+        credentials: createCredentials(),
+        providerId: 'hermes',
+        toolDelivery: 'shell_bridge',
+      });
+      const renameLine = prompt.split('\n').find((line) => line.includes("'--tool' 'change_title'")) ?? '';
+      expect(renameLine).toMatch(/HAPPIER_HOME_DIR=/);
+      expect(renameLine).toMatch(/HAPPIER_SERVER_URL=/);
+    });
   });
 });

@@ -156,6 +156,12 @@ export type AgentRuntimeInputConfig = Readonly<{
 export type AgentToolsConfig = Readonly<{
     delivery: AgentToolsDelivery;
     support: AgentToolsSupportLevel;
+    /**
+     * Shell-bridge only: the agent's shell runs outside the session runner's environment, so the bridge
+     * command itself must carry the non-secret Happier runtime context (home, server, scope).
+     * `full` is the same context the runner gives other child processes; never credentials.
+     */
+    shellBridgeContextEnv?: 'full';
 }>;
 
 export type AgentMediaCapabilities = Readonly<Record<AgentMediaCapabilityKey, AgentMediaCapabilitySupportLevel>>;

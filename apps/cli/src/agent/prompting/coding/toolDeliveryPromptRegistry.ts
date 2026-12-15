@@ -11,6 +11,7 @@ export function resolveCodingToolDeliveryBlocks(args: Readonly<{
     enabled?: boolean;
     machineId?: string | null;
   }>;
+  contextEnv?: 'full';
   settings?: Record<string, unknown> | null | undefined;
   sessionMetadata?: unknown;
 }>): PromptBlockV1[] {
@@ -23,6 +24,7 @@ export function resolveCodingToolDeliveryBlocks(args: Readonly<{
       text: buildHappierToolsPromptAppendix({
         sessionId: args.sessionId,
         directory: args.directory,
+        contextEnv: args.contextEnv,
         sessionTitleUpdatesMode: resolveCodingPromptSessionTitleInstructionModeV1(args.settings, args.sessionMetadata),
         memoryRecallGuidance: args.memoryRecallGuidance,
       }),

@@ -4,6 +4,7 @@ import type { Credentials } from '@/persistence';
 import { initialMachineMetadata } from '@/daemon/machine/metadata';
 import { formatProviderPromptErrorMessage } from '@/agent/runtime/formatProviderPromptErrorMessage';
 import { runStandardAcpProvider, type StandardAcpProviderRunOptions } from '@/agent/runtime/runStandardAcpProvider';
+import { isPosixShellBridgeAvailable } from '@/agent/tools/happierTools/runtime/posixShellBridgeAvailability';
 import { createOmpAcpRuntime } from '@/backends/omp/acp/runtime';
 import { buildOmpApprovalModeForPermissionMode } from '@/backends/pi/acp/backend';
 
@@ -19,13 +20,14 @@ export async function runOmp(opts: StandardAcpProviderRunOptions & {
     waitingForCommandLabel: 'omp',
     agentMessageType: 'omp',
     supportsMcpServers: false,
+    resolveToolsDeliveryAvailability: isPosixShellBridgeAvailable,
     deliversSystemPromptAtSpawn: true,
     machineMetadata: initialMachineMetadata,
     loadTerminalDisplay: async () => (await import('@/backends/omp/ui/OmpTerminalDisplay')).OmpTerminalDisplay,
     // The approval mode is a launch argument, so a permission-mode change that maps to a different
     // one needs a new process (same contract as pi's launch-time tool allowlist).
     resolvePermissionModeQueueKey: (permissionMode) => buildOmpApprovalModeForPermissionMode(permissionMode),
-    createRuntime: ({ directory, machineId, session, messageBuffer, mcpServers, permissionHandler, setThinking, getPermissionMode, getAbortSignal, memoryRecallGuidanceEnabled, processEnv, pendingQueueDrainMaxPopPerWake, providerInputConsumer }) =>
+    createRuntime: ({ directory, machineId, session, messageBuffer, mcpServers, permissionHandler, setThinking, getPermissionMode, getAbortSignal, memoryRecallGuidanceEnabled, processEnv, toolDelivery, pendingQueueDrainMaxPopPerWake, providerInputConsumer }) =>
       createOmpAcpRuntime({
         directory,
         machineId,
@@ -40,6 +42,7 @@ export async function runOmp(opts: StandardAcpProviderRunOptions & {
         processEnv,
         pendingQueueDrainMaxPopPerWake,
         providerInputConsumer,
+        toolDelivery,
         credentials: opts.credentials,
         accountSettings: opts.accountSettingsContext?.settings ?? null,
       }),

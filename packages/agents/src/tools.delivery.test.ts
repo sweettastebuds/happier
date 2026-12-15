@@ -53,4 +53,15 @@ describe('agent tools delivery capability', () => {
     expect(usesShellBridgeTools('devin')).toBe(false);
     expect(isAgentToolsUnsupported('devin')).toBe(false);
   });
+
+  it('delivers Hermes and OMP tools through the experimental shell bridge, Hermes with inline Happier context', () => {
+    expect(getAgentToolsCapability('omp')).toEqual({ delivery: 'shell_bridge', support: 'experimental' });
+    expect(getAgentToolsCapability('hermes')).toEqual({
+      delivery: 'shell_bridge',
+      support: 'experimental',
+      shellBridgeContextEnv: 'full',
+    });
+    expect(usesShellBridgeTools('hermes')).toBe(true);
+    expect(isAgentToolsUnsupported('omp')).toBe(false);
+  });
 });

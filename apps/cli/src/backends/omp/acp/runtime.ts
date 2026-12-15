@@ -27,6 +27,8 @@ export function createOmpAcpRuntime(params: {
   providerInputConsumer: SessionProviderInputConsumer<unknown, unknown>;
   credentials: Credentials;
   accountSettings?: Record<string, unknown> | null;
+  /** The runner's one resolved delivery decision; a caller without a runner has no Happier tools. */
+  toolDelivery?: 'native_mcp' | 'shell_bridge' | 'unsupported';
 }) {
   return createCatalogProviderAcpRuntime<PiBackendOptions>({
     provider: 'omp',
@@ -48,8 +50,9 @@ export function createOmpAcpRuntime(params: {
     pendingQueueDrainMaxPopPerWake: params.pendingQueueDrainMaxPopPerWake,
     providerInputConsumer: params.providerInputConsumer,
     inFlightSteer: { enabled: true },
-    // omp has no Happier tools bridge; the Happier prompt is delivered at spawn through
-    // `--append-system-prompt` (the backend turns this text into a protected temp file).
+    // The Happier prompt, including the shell-bridge commands when the runner resolved that delivery,
+    // is delivered at spawn through `--append-system-prompt` (the backend turns this text into a
+    // protected temp file).
     resolveBackendOptionsBeforeSpawn: async ({ session }) => {
       const text = await resolveEffectiveCodingPromptText({
         credentials: params.credentials,
@@ -63,6 +66,10 @@ export function createOmpAcpRuntime(params: {
         }).state === 'enabled',
         baseOverride: null,
         memoryRecallGuidanceEnabled: params.memoryRecallGuidanceEnabled === true,
+        toolDelivery: params.toolDelivery ?? 'unsupported',
+        toolDeliverySessionId: session.sessionId,
+        toolDeliveryDirectory: params.directory,
+        memoryMachineId: params.machineId,
       });
       return { appendSystemPromptText: typeof text === 'string' && text.trim() ? text : undefined };
     },

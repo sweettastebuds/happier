@@ -697,7 +697,7 @@ export const AGENTS_CORE = {
             inFlightSteerSupported: true,
             terminalPromptInjectionSupported: false,
         },
-        tools: { delivery: 'unsupported', support: 'unsupported' },
+        tools: { delivery: 'shell_bridge', support: 'experimental' },
         media: {
             acceptsImageInput: 'experimental',
             emitsSessionMedia: EXPERIMENTAL_SESSION_MEDIA_OUTPUT,
@@ -723,7 +723,7 @@ export const AGENTS_CORE = {
             inFlightSteerSupported: true,
             terminalPromptInjectionSupported: false,
         },
-        tools: { delivery: 'unsupported', support: 'unsupported' },
+        tools: { delivery: 'shell_bridge', support: 'experimental', shellBridgeContextEnv: 'full' },
         media: {
             acceptsImageInput: 'unsupported',
             emitsSessionMedia: GENERIC_SESSION_MEDIA_OUTPUT,

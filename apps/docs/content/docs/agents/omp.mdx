@@ -88,7 +88,7 @@ Oh My Pi's approval prompts appear in Happier as ordinary tool approvals. Approv
 
 ## Limits
 
-- Happier does not give Oh My Pi its own Happier tools or connected-service credentials yet.
+- Happier tools (session rename, memory and the other tools Happier offers agents) reach Oh My Pi as `happier tools` shell commands that it runs in its own bash tool, an experimental path. Happier approves those exact commands without asking, and anything edited or truncated still prompts. On Windows Oh My Pi gets no Happier tools. Connected-service credentials are not supported yet.
 - Happier negotiates `omp` RPC protocol version 2 when your `omp` offers it, so very large messages and model lists arrive intact. With an older `omp` that only speaks version 1, frames over about 1 MiB are shortened by `omp` (large tool output can appear truncated with an elision marker) and a very large model list cannot be loaded.
 
 ## Related

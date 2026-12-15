@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveAgentToolsDelivery } from './resolveAgentToolsDelivery';
+import { isPosixShellBridgeAvailable } from './posixShellBridgeAvailability';
 
 describe('resolveAgentToolsDelivery', () => {
   it('suppresses shell-bridge delivery when its provider-owned runtime prerequisite is unavailable', () => {
@@ -21,5 +22,11 @@ describe('resolveAgentToolsDelivery', () => {
       platform: 'win32',
       environmentVariables: {},
     })).toBe('native_mcp');
+  });
+
+  it.each(['hermes', 'omp'] as const)('delivers %s tools through the shell bridge on POSIX and resolves unsupported on Windows', (agentId) => {
+    expect(resolveAgentToolsDelivery(agentId, { platform: 'linux' }, isPosixShellBridgeAvailable)).toBe('shell_bridge');
+    expect(resolveAgentToolsDelivery(agentId, { platform: 'darwin' }, isPosixShellBridgeAvailable)).toBe('shell_bridge');
+    expect(resolveAgentToolsDelivery(agentId, { platform: 'win32' }, isPosixShellBridgeAvailable)).toBe('unsupported');
   });
 });
