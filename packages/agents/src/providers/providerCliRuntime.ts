@@ -125,6 +125,13 @@ function bashCurlPipe(url: string): ProviderCliInstallCommand {
   return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash`] };
 }
 
+/** A vendor installer whose script takes an explicit non-interactive flag. */
+function bashCurlPipeNonInteractive(url: string, extraFlags: ReadonlyArray<string> = []): ProviderCliInstallCommand {
+  return { cmd: 'bash', args: ['-lc', `curl -fsSL ${url} | bash -s -- --non-interactive${extraFlags.map((flag) => ` ${flag}`).join('')}`] };
+}
+
+const HERMES_SKIP_OPTIONAL_TOOLS_FLAGS = ['--skip-browser', '--skip-computer-use'] as const;
+
 function powershellInstall(command: string): ProviderCliInstallCommand {
   return {
     cmd: 'powershell.exe',
@@ -558,6 +565,74 @@ export const PROVIDER_CLI_RUNTIME_SPECS: Readonly<Record<AgentId, ProviderCliRun
     acceptsJavaScriptFileOverride: false,
     installGuideUrl: 'https://www.codebuddy.ai/docs/cli/quickstart',
     docsUrl: 'https://www.codebuddy.ai/docs/cli/acp',
+  },
+  omp: {
+    id: 'omp',
+    title: 'Oh My Pi CLI',
+    binaryName: 'omp',
+    knownCommandCandidates: [
+      { kind: 'homeBinDir', relativeDir: '.bun/bin' },
+      // omp.sh/install installs into $HOME/.local/bin; install.ps1 into %LOCALAPPDATA%\omp.
+      { kind: 'homeBinDir', relativeDir: '.local/bin' },
+      { kind: 'homePath', relativePath: 'AppData/Local/omp/omp.exe' },
+    ],
+    sourcePreferenceDefault: 'system-first',
+    // The vendor's primary channel is its own installer (omp.sh/install, install.ps1): it selects
+    // the platform/musl build, verifies the published sha256 and needs no Bun. A Happier-managed
+    // npm install stays unsuitable because the npm package's bin is a Bun-executed TypeScript
+    // entry (engines.bun >= 1.4.4) that the managed pnpm runtime cannot run.
+    managedInstall: null,
+    manualInstallKind: 'vendor_recipe',
+    manualInstallRecipes: {
+      darwin: [bashCurlPipe('https://omp.sh/install')],
+      linux: [bashCurlPipe('https://omp.sh/install')],
+      win32: [powershellInstall('irm https://omp.sh/install.ps1 | iex')],
+    },
+    acceptsJavaScriptFileOverride: false,
+    installGuideUrl: 'https://github.com/can1357/oh-my-pi',
+    docsUrl: 'https://omp.sh',
+    // `omp update` re-downloads and verifies the standalone binary beside the launcher the
+    // installer created; verified to run to completion with redirected stdin on a vendor-script
+    // install. Bun- or npm-owned omp installs stay outside installPaths so their package manager
+    // keeps ownership of the update.
+    nativeUpdate: {
+      args: ['update'],
+      installPaths: ['.local/bin/omp', 'AppData/Local/omp/omp.exe'],
+    },
+  },
+  hermes: {
+    id: 'hermes',
+    title: 'Hermes Agent CLI',
+    binaryName: 'hermes',
+    knownCommandCandidates: [
+      { kind: 'homeBinDir', relativeDir: '.local/bin' },
+      { kind: 'homeBinDir', relativeDir: 'AppData/Local/hermes/bin' },
+    ],
+    sourcePreferenceDefault: 'system-first',
+    // The vendor installer (pinned uv + Python, digest-verified git checkout under
+    // ~/.hermes/hermes-agent, PATH shim in ~/.local/bin) is self-contained, so Happier can run it
+    // with consent. Only its non-interactive form is ever run: `--non-interactive` /
+    // `-NonInteractive` skips the setup and gateway stages: the installer never starts a gateway
+    // (Happier asks Hermes to start one later, via `gateway attach --start`, when a session needs it).
+    // `--skip-browser --skip-computer-use` (`-SkipBrowser -SkipComputerUse`) leave out the optional
+    // Chromium and cua-driver downloads (~230 MB): they are agent tools Happier does not use and the
+    // gateway never needs, and with them the install overran the 180 s vendor-recipe budget. The
+    // user can opt back in with `hermes pm install chromium` / `hermes pm install cua-driver`.
+    // `hermes update` is deliberately not offered as a Happier update: the vendor updater also
+    // restarts the running Hermes gateway fleet, which Happier must never do. The user updates
+    // Hermes themselves and Happier keeps attaching to whichever gateway runs.
+    managedInstall: null,
+    manualInstallKind: 'vendor_recipe',
+    manualInstallRecipes: {
+      darwin: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh', HERMES_SKIP_OPTIONAL_TOOLS_FLAGS)],
+      linux: [bashCurlPipeNonInteractive('https://hermes-agent.nousresearch.com/install.sh', HERMES_SKIP_OPTIONAL_TOOLS_FLAGS)],
+      // `irm | iex` cannot bind a switch, so the scriptblock form is the only way to reach
+      // install.ps1's -NonInteractive stage skip.
+      win32: [powershellInstall('& ([scriptblock]::Create((irm https://hermes-agent.nousresearch.com/install.ps1))) -NonInteractive -SkipBrowser -SkipComputerUse')],
+    },
+    acceptsJavaScriptFileOverride: false,
+    installGuideUrl: 'https://github.com/NousResearch/hermes-agent',
+    docsUrl: null,
   },
 } as const;
 

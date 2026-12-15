@@ -177,4 +177,48 @@ describe('buildHappierToolsShellBridgeCommand', () => {
     expect(command).not.toContain('secret-token-that-must-not-be-embedded');
     expect(command).not.toContain('HAPPIER_ACCESS_TOKEN');
   });
+
+  it('carries the full non-secret context for a delivery that requires it, and trusts only that exact prelude', async () => {
+    const happierHome = createTempDirSync('happier-tools-shell-bridge-home-');
+    tempDirs.add(happierHome);
+    envScope.patch({
+      HAPPIER_HOME_DIR: happierHome,
+      HAPPIER_ACTIVE_SERVER_ID: 'preview',
+      HAPPIER_SERVER_URL: 'https://preview.happier.example',
+      HAPPIER_LOCAL_SERVER_URL: 'http://127.0.0.1:48999',
+      HAPPIER_PUBLIC_SERVER_URL: 'https://public.happier.example',
+      HAPPIER_WEBAPP_URL: 'https://app.happier.example',
+      HAPPIER_ACCESS_TOKEN: 'secret-token-that-must-not-be-embedded',
+    });
+    vi.resetModules();
+
+    const {
+      buildHappierToolsShellBridgeCommand,
+      parseTrustedHappierToolsShellBridgeCommand,
+    } = await import('./buildHappierToolsShellBridgeCommand');
+    const { HAPPIER_RUNTIME_CONTEXT_ENV_KEYS } = await import('@/utils/env/resolveHappierRuntimeContextEnv');
+
+    const args = ['call', '--session-id', 's1', '--directory', '/work', '--source', 'happier', '--tool', 'change_title', '--args-json', '{"title":"T"}', '--json'];
+    const command = buildHappierToolsShellBridgeCommand(args, { contextEnv: 'full' });
+
+    expect(command).toContain(`HAPPIER_HOME_DIR='${happierHome}'`);
+    expect(command).toContain("HAPPIER_SERVER_URL='http://127.0.0.1:48999'");
+    expect(command).toContain("HAPPIER_ACTIVE_SERVER_ID='preview'");
+    // Only keys from the non-secret runtime-context owner may precede the launcher.
+    const assignedKeys = [...command.matchAll(/(?:^|\s)([A-Z][A-Z0-9_]*)='/g)].map((match) => match[1]);
+    expect(assignedKeys.length).toBeGreaterThan(0);
+    for (const key of assignedKeys) {
+      expect([...HAPPIER_RUNTIME_CONTEXT_ENV_KEYS, 'TSX_TSCONFIG_PATH']).toContain(key);
+    }
+    expect(command).not.toContain('secret-token-that-must-not-be-embedded');
+    expect(command).not.toContain('HAPPIER_ACCESS_TOKEN');
+
+    expect(parseTrustedHappierToolsShellBridgeCommand(command)).toMatchObject({ kind: 'call', tool: 'change_title', sessionId: 's1' });
+    expect(parseTrustedHappierToolsShellBridgeCommand(
+      command.replace(`HAPPIER_HOME_DIR='${happierHome}'`, `HAPPIER_HOME_DIR='/tmp/attacker'`),
+    )).toBeNull();
+    expect(parseTrustedHappierToolsShellBridgeCommand(
+      command.replace("HAPPIER_ACTIVE_SERVER_ID='preview'", "HAPPIER_ACTIVE_SERVER_ID='preview' HAPPIER_ACCESS_TOKEN='x'"),
+    )).toBeNull();
+  });
 });

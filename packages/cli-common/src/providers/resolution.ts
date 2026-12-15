@@ -158,12 +158,16 @@ function readFileHeader(candidatePath: string): string | null {
   }
 }
 
+/**
+ * Only a `node` shebang can be served by Happier's JavaScript runtime. A `bun` script (such as an `omp`
+ * installed through Bun) may import `bun:` modules that Node cannot load, so it runs through its own shebang.
+ */
 function unixScriptRequiresJavaScriptRuntime(candidatePath: string): boolean {
   const header = readFileHeader(candidatePath);
   if (!header?.startsWith('#!')) return false;
   const firstLine = header.split(/\r?\n/, 1)[0]?.trim() ?? '';
   if (!firstLine) return false;
-  return /(?:^#!.*\b(?:env(?:\s+-S)?\s+)?)\b(?:node|bun)(?:\s|$)/i.test(firstLine);
+  return /(?:^#!.*\b(?:env(?:\s+-S)?\s+)?)\bnode(?:\s|$)/i.test(firstLine);
 }
 
 export function providerCliPathRequiresJavaScriptRuntime(candidatePath: string): boolean {

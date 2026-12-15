@@ -1,0 +1,97 @@
+---
+title: Oh My Pi CLI (experimental)
+description: Run the Oh My Pi (omp) coding agent through Happier over its native RPC mode, with resume, steering, approvals, and thinking levels.
+---
+
+Oh My Pi is a separate project from [Pi](/agents/pi), with its own `omp` binary
+and its own settings and credentials directory. Happier treats it as its own
+agent and launches your locally installed `omp` in its native RPC mode
+(`omp --mode rpc-ui`), not through ACP. Happier never reuses Pi's agent
+directory or sign-in for it.
+
+This agent is experimental and ships in the next Happier version.
+
+## Install the Oh My Pi CLI
+
+Happier can run the vendor's installer for you on macOS, Linux and Windows, or
+you can install `omp` yourself.
+
+### Let Happier install it
+
+Open **Settings → AI & Agents → AI backends → Oh My Pi** on the machine that
+will run sessions and choose **Install**. Happier asks you to confirm first,
+because this step runs the vendor's own installer commands on that machine, then
+links the install log next to the result. The same action is on the CLI:
+
+```bash
+happier install provider omp
+omp --version
+```
+
+`--dry-run` prints what would run and installs nothing; `--force` re-runs the
+installer when an `omp` is already present.
+
+### Install it yourself
+
+Use the vendor's official installer:
+
+```bash
+curl -fsSL https://omp.sh/install | bash
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://omp.sh/install.ps1 | iex
+```
+
+That channel is a standalone binary: it needs no Bun, checks the published
+SHA-256, and installs `~/.local/bin/omp` on macOS/Linux or
+`%LOCALAPPDATA%\omp\omp.exe` on Windows.
+
+Oh My Pi also publishes an npm package (`@oh-my-pi/pi-coding-agent`) whose entry
+point runs under Bun (`engines.bun >= 1.4.4`), so keep Bun installed if that is
+your channel. Happier finds that copy too: it checks `PATH` first, then
+`~/.bun/bin`, `~/.local/bin` and `%LOCALAPPDATA%\omp`. After any of these
+installs, restart the Happier daemon so it re-detects the binary.
+
+### Sign in
+
+Run `omp` once on the machine where Happier runs and sign in to a model provider
+there. Happier uses whatever credentials that `omp` already has.
+
+### Update ownership
+
+When the `omp` Happier found is the one the vendor installer put down
+(`~/.local/bin/omp`, or `%LOCALAPPDATA%\omp\omp.exe`), Happier updates it by
+running the vendor's own `omp update` when you start the update from the app's
+**Updates** list. A Bun- or npm-owned install stays with that package manager:
+Happier still runs it, but surfaces the owning tool's command instead of
+updating it, because Happier never spawns a package manager for you.
+
+## Start and resume sessions
+
+```bash
+happier omp
+```
+
+Happier supports fresh and resumed sessions, steering a running turn, model
+selection, and thinking levels (`off` through `xhigh`, plus Oh My Pi's `max`).
+
+Happier permission modes map onto Oh My Pi's `--approval-mode`:
+
+- **Default** asks before each tool call that needs approval.
+- **Safe YOLO** approves file writes and asks for the rest.
+- **YOLO** approves everything.
+
+Oh My Pi's approval prompts appear in Happier as ordinary tool approvals. Approving "for this session" is remembered by Happier per exact command; edits and truncated commands are approved once.
+
+## Limits
+
+- Happier tools (session rename, memory and the other tools Happier offers agents) reach Oh My Pi as `happier tools` shell commands that it runs in its own bash tool, an experimental path. Happier approves those exact commands without asking, and anything edited or truncated still prompts. On Windows Oh My Pi gets no Happier tools. Connected-service credentials are not supported yet.
+- Happier negotiates `omp` RPC protocol version 2 when your `omp` offers it, so very large messages and model lists arrive intact. With an older `omp` that only speaks version 1, frames over about 1 MiB are shortened by `omp` (large tool output can appear truncated with an elision marker) and a very large model list cannot be loaded.
+
+## Related
+
+- [Pi](/agents/pi)
+- [Agent capabilities](/agents/capabilities)

@@ -41,13 +41,14 @@ import type { InFlightSteerController, InFlightSteerPromptOptions } from '@/agen
 import type { Credentials } from '@/persistence';
 import { registerKillSessionHandler } from '@/rpc/handlers/killSession';
 import { MessageBuffer } from '@/ui/ink/messageBuffer';
+import { buildReadOnlyFooterLines } from '@/ui/ink/readOnlyFooterLines';
 import { logger } from '@/ui/logger';
 import { resolvePermissionModeSeedForAgentStart } from '@/settings/permissions/permissionModeSeed';
 import { resolveRunnerMcpServers } from '@/mcp/runtime/resolveRunnerMcpServers';
 import { applyRunnerMcpSessionContext } from '@/mcp/runtime/applyRunnerMcpSessionContext';
 import { resolveCliFeatureDecision } from '@/features/featureDecisionService';
 import { resolveCliMemoryRecallGuidanceEnabled } from '@/agent/promptLibrary/resolveCliMemoryRecallGuidanceEnabled';
-import { resolveAgentToolsDelivery } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
+import { resolveAgentToolsDeliveryAsync } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
 import type { AgentToolsDeliveryAvailabilityResolver } from '@/agent/tools/happierTools/runtime/resolveAgentToolsDelivery';
 import { resolveAttachedRunRuntimeContext } from '@/agent/runtime/resolveAttachedRunRuntimeContext';
 import { configuration } from '@/configuration';
@@ -443,6 +444,7 @@ export async function runStandardAcpProvider(
   let terminalUi: TerminalUi | null = null;
   let terminalUiLoad: Promise<TerminalUi> | null = null;
   let terminalDisplayRequested = false;
+  let nonInteractiveNoticePrinted = false;
   let inkInstance: ReturnType<typeof render> | null = null;
   const ensureTerminalUi = (): Promise<TerminalUi> => {
     terminalUiLoad ??= loadTerminalUi(config, deps).then(
@@ -475,7 +477,18 @@ export async function runStandardAcpProvider(
     logger.warnFile(`${config.uiLogPrefix} Failed to show the terminal display`, error);
   };
   const mountTerminalDisplay = (): void => {
-    if (!hasTTY) return;
+    if (!hasTTY) {
+      // Without a TTY (for example `docker exec -T`) there is no Ink display. A user-started session
+      // would otherwise sit silent, so say once what this process is. It keeps running because it
+      // hosts the session for the app/web; daemon-started sessions have no terminal user to tell.
+      if (opts.startedBy !== 'daemon' && !nonInteractiveNoticePrinted) {
+        nonInteractiveNoticePrinted = true;
+        process.stdout.write(
+          `${[...buildReadOnlyFooterLines(config.backendDisplayName), `Session: ${session.sessionId}`].join('\n')}\n`,
+        );
+      }
+      return;
+    }
     terminalDisplayRequested = true;
     if (terminalUi) {
       try {
@@ -537,9 +550,10 @@ export async function runStandardAcpProvider(
   keepAliveInterval.unref?.();
 
   const runtimeDirectory = runtimeContext.runtimeDirectory;
-  const toolDelivery = resolveAgentToolsDelivery(policyAgentId, {
+  const toolDelivery = await resolveAgentToolsDeliveryAsync(policyAgentId, {
     directory: runtimeDirectory,
     environmentVariables: process.env,
+    metadata: runtimeContext.sessionMetadataSnapshot ?? runtimeMetadata,
   }, config.resolveToolsDeliveryAvailability);
   const supportsMcpServers = (config.supportsMcpServers ?? true) && toolDelivery === 'native_mcp';
   const mcpSession = applyRunnerMcpSessionContext(session, {

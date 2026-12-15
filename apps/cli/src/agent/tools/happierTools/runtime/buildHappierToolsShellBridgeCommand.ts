@@ -6,6 +6,11 @@ import {
 } from '@happier-dev/protocol';
 import { resolveHappierToolsShellBridgeContextEnv } from './resolveHappierToolsShellBridgeContextEnv';
 
+export type HappierToolsShellBridgeCommandOptions = Readonly<{
+  /** `full` for agents whose shell does not inherit the runner env (see `AgentToolsConfig.shellBridgeContextEnv`). */
+  contextEnv?: 'full';
+}>;
+
 /**
  * Build the POSIX shell command a shell_bridge provider runs to invoke
  * `happier tools ...`.
@@ -17,12 +22,18 @@ import { resolveHappierToolsShellBridgeContextEnv } from './resolveHappierToolsS
  *
  * `launchSpec.env` (e.g. TSX_TSCONFIG_PATH in dev) is the launch-mechanism env for
  * this specific CLI invocation and is merged after the context.
+ *
+ * `options.contextEnv: 'full'` forces the full context regardless of that setting, for agents
+ * whose shell cannot inherit the runner's environment (`AgentToolsConfig.shellBridgeContextEnv`).
  */
-export function buildHappierToolsShellBridgeCommand(args: readonly string[]): string {
+export function buildHappierToolsShellBridgeCommand(
+  args: readonly string[],
+  options: HappierToolsShellBridgeCommandOptions = {},
+): string {
   const launchSpec = buildHappyCliSubprocessLaunchSpec(['tools', ...args]);
   const command = buildPosixShellCommand([launchSpec.filePath, ...launchSpec.args]);
   const env = {
-    ...resolveHappierToolsShellBridgeContextEnv(),
+    ...resolveHappierToolsShellBridgeContextEnv(options.contextEnv),
     ...(launchSpec.env ?? {}),
   };
   if (Object.keys(env).length === 0) return command;
@@ -48,12 +59,18 @@ function buildCanonicalBridgeArgs(command: HappierToolsShellBridgeCommand): stri
  * This additional equality check constrains the launcher, runtime arguments, and
  * optional environment to the canonical shape this running CLI would generate.
  * It does not prove provenance, so callers must still allowlist the parsed operation.
+ *
+ * Both context shapes this CLI generates are accepted: the global setting and the `full` context a
+ * delivery may require. Either prelude is only this process's own non-secret runtime context.
  */
 export function parseTrustedHappierToolsShellBridgeCommand(
   command: string,
 ): HappierToolsShellBridgeCommand | null {
   const parsed = parseHappierToolsShellBridgeCommand(command);
   if (!parsed) return null;
-  const expected = buildHappierToolsShellBridgeCommand(buildCanonicalBridgeArgs(parsed));
-  return parsed.rawCommand === expected ? parsed : null;
+  const canonicalArgs = buildCanonicalBridgeArgs(parsed);
+  const isCanonical = [undefined, 'full' as const].some(
+    (contextEnv) => parsed.rawCommand === buildHappierToolsShellBridgeCommand(canonicalArgs, { contextEnv }),
+  );
+  return isCanonical ? parsed : null;
 }

@@ -7,7 +7,7 @@ import {
 } from '@happier-dev/protocol';
 import type { AnyAgentRuntimeKindsManifest } from './runtimeKinds.js';
 
-export const AGENT_IDS = ['claude', 'codex', 'opencode', 'gemini', 'auggie', 'qwen', 'kimi', 'kilo', 'kiro', 'devin', 'customAcp', 'pi', 'copilot', 'cursor', 'grok', 'agy', 'fx', 'droid', 'codebuddy'] as const;
+export const AGENT_IDS = ['claude', 'codex', 'opencode', 'gemini', 'auggie', 'qwen', 'kimi', 'kilo', 'kiro', 'devin', 'customAcp', 'pi', 'copilot', 'cursor', 'grok', 'agy', 'fx', 'droid', 'codebuddy', 'omp', 'hermes'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export const PERMISSION_MODES = SESSION_PERMISSION_MODES;
@@ -83,7 +83,9 @@ export type VendorResumeIdField =
     | 'agySessionId'
     | 'fxSessionId'
     | 'droidSessionId'
-    | 'codebuddySessionId';
+    | 'codebuddySessionId'
+    | 'ompSessionId'
+    | 'hermesSessionId';
 
 export type CloudVendorKey = 'openai' | 'anthropic' | 'gemini' | 'antigravity';
 export type CloudConnectTargetStatus = 'wired' | 'experimental';
@@ -154,6 +156,12 @@ export type AgentRuntimeInputConfig = Readonly<{
 export type AgentToolsConfig = Readonly<{
     delivery: AgentToolsDelivery;
     support: AgentToolsSupportLevel;
+    /**
+     * Shell-bridge only: the agent's shell runs outside the session runner's environment, so the bridge
+     * command itself must carry the non-secret Happier runtime context (home, server, scope).
+     * `full` is the same context the runner gives other child processes; never credentials.
+     */
+    shellBridgeContextEnv?: 'full';
 }>;
 
 export type AgentMediaCapabilities = Readonly<Record<AgentMediaCapabilityKey, AgentMediaCapabilitySupportLevel>>;

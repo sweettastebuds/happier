@@ -11,11 +11,11 @@ export function createNoopProviderSettingsPlugin<TProviderId extends AgentId>(pa
     providerId: TProviderId;
     title: TranslatableText;
     icon: Readonly<{ ionName: string; color: ProviderSettingsIconColor }>;
-    ExtraSectionsComponent?: React.ComponentType<Readonly<{ providerId: TProviderId }>>;
+    ExtraSectionsComponent?: React.ComponentType<Readonly<{ providerId: TProviderId; machineId?: string | null; serverId?: string | null }>>;
 }>): ProviderSettingsPlugin {
     const ExtraSectionsComponent = params.ExtraSectionsComponent
-        ? ((_: Readonly<{ providerId: AgentId }>) =>
-            React.createElement(params.ExtraSectionsComponent!, { providerId: params.providerId }))
+        ? ((props: Readonly<{ providerId: AgentId; machineId?: string | null; serverId?: string | null }>) =>
+            React.createElement(params.ExtraSectionsComponent!, { ...props, providerId: params.providerId }))
         : undefined;
 
     return {

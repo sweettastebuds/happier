@@ -1,10 +1,7 @@
 import { AGENTS_CORE } from './manifest.js';
-import type { AgentId, AgentToolsDelivery, AgentToolsSupportLevel } from './types.js';
+import type { AgentId, AgentToolsConfig } from './types.js';
 
-export type AgentToolsCapability = Readonly<{
-  delivery: AgentToolsDelivery;
-  support: AgentToolsSupportLevel;
-}>;
+export type AgentToolsCapability = AgentToolsConfig;
 
 export function getAgentToolsCapability(agentId: AgentId): AgentToolsCapability {
   return AGENTS_CORE[agentId].tools;

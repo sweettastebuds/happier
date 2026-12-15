@@ -1548,6 +1548,8 @@ export const it: TranslationStructure = {
       fxSubtitleExperimental: "FX CLI (sperimentale)",
       droidSubtitleExperimental: "Factory Droid CLI (sperimentale)",
       codebuddySubtitleExperimental: "CodeBuddy Code CLI (sperimentale)",
+      ompSubtitleExperimental: "Oh My Pi CLI (sperimentale)",
+      hermesSubtitleExperimental: "Hermes Agent CLI (sperimentale)",
       customAcpSubtitleExperimental: "CLI ACP personalizzata (sperimentale)",
       grokSubtitleExperimental: "Grok Build CLI (sperimentale)",
       piSubtitleExperimental: "Pi CLI (sperimentale)",
@@ -4348,6 +4350,29 @@ export const it: TranslationStructure = {
     },
 
   settingsProviders: {
+      hermesGatewayService: {
+          title: "Servizio gateway di Hermes",
+          footer: "Hermes può eseguire il proprio gateway come servizio in background, così è sempre pronto. Senza il servizio, Happier chiede a Hermes di avviare un gateway quando serve, e Hermes lo ferma dopo circa 10 minuti di inattività.",
+          checking: "Controllo del servizio gateway…",
+          installed: "Installato",
+          startsAtLogin: "Si avvia all'accesso. Happier non lo modifica.",
+          notAtLogin: "Non si avvia all'accesso. Happier non lo modifica.",
+          install: "Installa il servizio gateway",
+          installSubtitle: "Si avvia all'accesso e mantiene in esecuzione in background un gateway Hermes completo.",
+          installing: "Installazione del servizio gateway…",
+          unavailable: "Non disponibile su questo computer",
+          unavailableContainer: "I container non possono eseguire il servizio gateway di Hermes.",
+          unavailableManaged: "Su questo computer Hermes è gestito da un altro strumento, quindi non può installare il servizio.",
+          unavailableOther: "Questo computer non ha un gestore di servizi supportato da Hermes.",
+          unknown: "Impossibile controllare il servizio gateway",
+          unknownSubtitle: "Hermes non ha risposto. Riprova tra un momento.",
+          retry: "Riprova",
+          failedTitle: "Impossibile installare il servizio gateway",
+          failedFallback: "Hermes non ha indicato il motivo. Riprova, oppure esegui \"hermes gateway install\" sul computer.",
+          confirmTitle: "Installare il servizio gateway di Hermes?",
+          confirmMessage: "Verrà installato un servizio in background che si avvia all'accesso ed esegue un gateway Hermes completo, comprese le piattaforme di messaggistica e le attività pianificate che hai configurato. Potrai rimuoverlo in seguito con \"hermes gateway uninstall\". Se è installato un servizio gateway di Hermes più vecchio, Hermes lo sostituisce.",
+          confirmButton: "Installa",
+      },
         sessionRetention: {
             invalidSettings: "Correggi il JSON delle impostazioni Claude e riconnetti il computer per riprovare.",
             permissionDenied: "Consenti l’accesso al file delle impostazioni Claude e riconnetti il computer.",
@@ -4477,6 +4502,7 @@ export const it: TranslationStructure = {
         reinstallTitle: ({ provider }: { provider: string }) => `Reinstalla CLI ${provider}`,
         autoInstallUnavailable:
           "L’installazione automatica non è disponibile per questa macchina.",
+        notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier non gestisce la CLI di ${provider}. Installala tu stesso: ${url}`,
         installSubtitle:
           "Installa la CLI del provider sulla macchina selezionata (best-effort).",
         reinstallSubtitle:
@@ -4849,6 +4875,8 @@ export const it: TranslationStructure = {
             fx: { title: "FX" },
             droid: { title: "Factory Droid" },
             codebuddy: { title: "CodeBuddy" },
+            omp: { title: "Oh My Pi" },
+            hermes: { title: "Hermes Agent" },
             grok: {
                 title: "Grok Build"
             },
@@ -5311,6 +5339,7 @@ export const it: TranslationStructure = {
     networkError: "Si è verificato un errore di rete",
     serverError: "Si è verificato un errore del server",
     unknownError: "Si è verificato un errore sconosciuto",
+    modelListSignInRequired: "Accedi a questo agente per vedere l’elenco completo dei modelli",
     connectionTimeout: "Connessione scaduta",
     authenticationFailed: "Autenticazione non riuscita",
     permissionDenied: "Permesso negato",
@@ -7175,8 +7204,12 @@ export const it: TranslationStructure = {
     fxSessionIdCopied: "ID sessione FX copiato negli appunti",
     droidSessionId: "ID sessione Factory Droid",
     codebuddySessionId: "ID sessione CodeBuddy",
+    ompSessionId: "ID sessione Oh My Pi",
+    hermesSessionId: "ID sessione Hermes Agent",
     droidSessionIdCopied: "ID sessione Factory Droid copiato negli appunti",
     codebuddySessionIdCopied: "ID sessione CodeBuddy copiato negli appunti",
+    ompSessionIdCopied: "ID sessione Oh My Pi copiato negli appunti",
+    hermesSessionIdCopied: "ID sessione Hermes Agent copiato negli appunti",
     customAcpSessionId: "ID sessione ACP personalizzata",
     grokSessionId: "ID sessione Grok",
     grokSessionIdCopied: "ID sessione Grok copiato negli appunti",
@@ -7442,6 +7475,8 @@ export const it: TranslationStructure = {
       fx: "FX",
       droid: "Factory Droid",
       codebuddy: "CodeBuddy",
+      omp: "Oh My Pi",
+      hermes: "Hermes Agent",
       customAcp: "ACP personalizzato",
       pi: "Pi",
       copilot: "Copilot",
@@ -7451,6 +7486,16 @@ export const it: TranslationStructure = {
     auggieIndexingChip: {
       on: "Indicizzazione attiva",
       off: "Indicizzazione disattiva",
+    },
+    hermesProfileChip: {
+      title: "Profilo Hermes",
+      active: "Profilo attivo",
+      activeSubtitle: "Usa il profilo selezionato in Hermes",
+      currentlyActive: "Attualmente attivo",
+      loading: "Caricamento dei profili…",
+      error: "Impossibile elencare i profili Hermes",
+      notInstalled: "Hermes non è installato su questa macchina",
+      footer: "Il profilo viene fissato all'avvio della sessione e usato a ogni ripresa.",
     },
       model: {
         title: "MODELLO",

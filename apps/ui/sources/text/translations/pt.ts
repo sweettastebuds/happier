@@ -4116,6 +4116,29 @@ export const pt: TranslationStructure = {
     },
 
   settingsProviders: {
+      hermesGatewayService: {
+          title: "Serviço de gateway do Hermes",
+          footer: "O Hermes pode executar o próprio gateway como um serviço em segundo plano, para estar sempre pronto. Sem o serviço, o Happier pede ao Hermes que inicie um gateway quando preciso, e o Hermes o encerra após cerca de 10 minutos de inatividade.",
+          checking: "Verificando o serviço de gateway…",
+          installed: "Instalado",
+          startsAtLogin: "Inicia quando você entra. O Happier não o altera.",
+          notAtLogin: "Não inicia quando você entra. O Happier não o altera.",
+          install: "Instalar o serviço de gateway",
+          installSubtitle: "Inicia quando você entra e mantém um gateway completo do Hermes em execução em segundo plano.",
+          installing: "Instalando o serviço de gateway…",
+          unavailable: "Indisponível neste computador",
+          unavailableContainer: "Contêineres não podem executar o serviço de gateway do Hermes.",
+          unavailableManaged: "O Hermes é gerenciado por outra ferramenta neste computador, então não pode instalar o serviço.",
+          unavailableOther: "Este computador não tem um gerenciador de serviços compatível com o Hermes.",
+          unknown: "Não foi possível verificar o serviço de gateway",
+          unknownSubtitle: "O Hermes não respondeu. Tente novamente em instantes.",
+          retry: "Tentar novamente",
+          failedTitle: "Não foi possível instalar o serviço de gateway",
+          failedFallback: "O Hermes não informou o motivo. Tente novamente ou execute \"hermes gateway install\" no computador.",
+          confirmTitle: "Instalar o serviço de gateway do Hermes?",
+          confirmMessage: "Isso instala um serviço em segundo plano que inicia quando você entra e executa um gateway completo do Hermes, incluindo as plataformas de mensagens e as tarefas agendadas que você configurou. Você pode removê-lo depois com \"hermes gateway uninstall\". Se um serviço de gateway do Hermes mais antigo estiver instalado, o Hermes o substitui.",
+          confirmButton: "Instalar",
+      },
         sessionRetention: {
             invalidSettings: "Repare o JSON das definições do Claude e volte a ligar esta máquina para tentar novamente.",
             permissionDenied: "Permita o acesso ao ficheiro de definições do Claude e volte a ligar esta máquina.",
@@ -4247,6 +4270,7 @@ export const pt: TranslationStructure = {
           `Reinstalar ${provider} CLI`,
         autoInstallUnavailable:
           "A instalação automática não está disponível para esta máquina.",
+        notManaged: ({ provider, url }: { provider: string; url: string }) => `O Happier não gerencia a CLI do ${provider}. Instale-a você mesmo: ${url}`,
         installSubtitle:
           "Instala o CLI do provedor na máquina selecionada (best-effort).",
         reinstallSubtitle:
@@ -4619,6 +4643,8 @@ export const pt: TranslationStructure = {
             fx: { title: "FX" },
             droid: { title: "Factory Droid" },
             codebuddy: { title: "CodeBuddy" },
+            omp: { title: "Oh My Pi" },
+            hermes: { title: "Hermes Agent" },
             grok: {
                 title: "Grok Build"
             },
@@ -5080,6 +5106,7 @@ export const pt: TranslationStructure = {
     networkError: "Ocorreu um erro de rede",
     serverError: "Ocorreu um erro do servidor",
     unknownError: "Ocorreu um erro desconhecido",
+    modelListSignInRequired: "Entre neste agente para ver a lista completa de modelos",
     connectionTimeout: "Tempo limite da conexão esgotado",
     authenticationFailed: "Falha na autenticação",
     permissionDenied: "Permissão negada",
@@ -6950,8 +6977,12 @@ export const pt: TranslationStructure = {
     fxSessionIdCopied: "ID da sessão FX copiado para a área de transferência",
     droidSessionId: "ID da sessão Factory Droid",
     codebuddySessionId: "ID da sessão CodeBuddy",
+    ompSessionId: "ID da sessão Oh My Pi",
+    hermesSessionId: "ID da sessão Hermes Agent",
     droidSessionIdCopied: "ID da sessão Factory Droid copiado para a área de transferência",
     codebuddySessionIdCopied: "ID da sessão CodeBuddy copiado para a área de transferência",
+    ompSessionIdCopied: "ID da sessão Oh My Pi copiado para a área de transferência",
+    hermesSessionIdCopied: "ID da sessão Hermes Agent copiado para a área de transferência",
     customAcpSessionId: "ID da sessão ACP personalizada",
     grokSessionId: "ID da sessão Grok",
     grokSessionIdCopied: "ID da sessão Grok copiado para a área de transferência",
@@ -7222,6 +7253,8 @@ export const pt: TranslationStructure = {
       fx: "FX",
       droid: "Factory Droid",
       codebuddy: "CodeBuddy",
+      omp: "Oh My Pi",
+      hermes: "Hermes Agent",
       customAcp: "Custom ACP",
       pi: "Pi",
       copilot: "Copilot",
@@ -7231,6 +7264,16 @@ export const pt: TranslationStructure = {
     auggieIndexingChip: {
       on: "Indexação ativada",
       off: "Indexação desativada",
+    },
+    hermesProfileChip: {
+      title: "Perfil do Hermes",
+      active: "Perfil ativo",
+      activeSubtitle: "Usar o perfil selecionado no Hermes",
+      currentlyActive: "Atualmente ativo",
+      loading: "Carregando perfis…",
+      error: "Não foi possível listar os perfis do Hermes",
+      notInstalled: "O Hermes não está instalado nesta máquina",
+      footer: "O perfil é fixado quando a sessão começa e usado sempre que ela é retomada.",
     },
       model: {
         title: "MODELO",
@@ -11664,6 +11707,8 @@ settingsSession: {
       fxSubtitleExperimental: "CLI do FX (experimental)",
       droidSubtitleExperimental: "CLI do Factory Droid (experimental)",
       codebuddySubtitleExperimental: "CLI do CodeBuddy Code (experimental)",
+      ompSubtitleExperimental: "CLI do Oh My Pi (experimental)",
+      hermesSubtitleExperimental: "CLI do Hermes Agent (experimental)",
       customAcpSubtitleExperimental: "CLI de ACP personalizada (experimental)",
       grokSubtitleExperimental: "CLI do Grok Build (experimental)",
       piSubtitleExperimental: "CLI do Pi (experimental)",

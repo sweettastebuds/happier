@@ -37,4 +37,21 @@ describe('providerCliPathRequiresJavaScriptRuntime', () => {
             await rm(fixtureDir, { recursive: true, force: true });
         }
     });
+
+    it('runs a bun shebang script directly, because Node cannot load its bun: imports', async () => {
+        if (process.platform === 'win32') return;
+
+        const fixtureDir = await mkdtemp(join(tmpdir(), 'happier-provider-cli-shebang-'));
+        try {
+            const scriptPath = join(fixtureDir, 'omp');
+            await writeFile(scriptPath, '#!/usr/bin/env bun\nimport "bun:sqlite";\n', 'utf8');
+
+            vi.resetModules();
+            const { providerCliPathRequiresJavaScriptRuntime } = await import('./resolution');
+
+            expect(providerCliPathRequiresJavaScriptRuntime(scriptPath)).toBe(false);
+        } finally {
+            await rm(fixtureDir, { recursive: true, force: true });
+        }
+    });
 });

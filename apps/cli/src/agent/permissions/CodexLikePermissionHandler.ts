@@ -25,15 +25,13 @@ import type { ToolTraceProtocol } from '@/agent/tools/trace/toolTrace';
 import type { AccountSettings } from '@happier-dev/protocol';
 import { isDefaultWriteLikeToolName } from './writeLikeToolNameHeuristics';
 import { isTrustedAlwaysAutoApproveToolName } from './alwaysAutoApproveToolName';
-import { extractShellCommand } from './permissionToolIdentifier';
 import { resolveAgentRequestKind } from './requestKind';
 import { shouldDenyAgentSessionTitleToolCall } from './codingPromptTitlePermission';
 import { resolveSessionCodingPromptSettingsFromSession } from '../prompting/coding/resolveSessionCodingPromptSettings';
-import { parseTrustedHappierToolsShellBridgeCommand } from '@/agent/tools/happierTools/runtime/buildHappierToolsShellBridgeCommand';
+import { isTrustedHappierToolsShellBridgeToolCall } from './happierToolsShellBridgeApproval';
 
 export type { PermissionResult, PendingRequest };
 
-const AUTO_APPROVE_HAPPIER_SHELL_BRIDGE_TOOLS = new Set(['change_title', 'session_title_set', 'save_memory', 'think']);
 export { isDefaultWriteLikeToolName };
 
 export class CodexLikePermissionHandler extends BasePermissionHandler {
@@ -170,28 +168,7 @@ export class CodexLikePermissionHandler extends BasePermissionHandler {
   }
 
   private isHappierToolsShellBridgeToolCall(toolName: string, input: unknown): boolean {
-    const lowerToolName = toolName.toLowerCase();
-    if (lowerToolName !== 'bash' && lowerToolName !== 'execute' && lowerToolName !== 'shell') {
-      return false;
-    }
-
-    const command = extractShellCommand(input);
-    if (!command) return false;
-
-    const parsed = parseTrustedHappierToolsShellBridgeCommand(command);
-    if (!parsed) return false;
-    if (parsed.kind === 'list') return true;
-    if (parsed.source !== 'happier') return false;
-    if (AUTO_APPROVE_HAPPIER_SHELL_BRIDGE_TOOLS.has(parsed.tool)) return true;
-    if (parsed.argsJson == null) return false;
-    try {
-      return isSafeFirstPartyHappierActionToolCall({
-        toolName: parsed.tool,
-        input: JSON.parse(parsed.argsJson),
-      });
-    } catch {
-      return false;
-    }
+    return isTrustedHappierToolsShellBridgeToolCall(toolName, input);
   }
 
   private isFullAutoApproveMode(permissionMode: PermissionMode): boolean {

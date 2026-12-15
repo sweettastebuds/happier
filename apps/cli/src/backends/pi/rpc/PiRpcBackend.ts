@@ -62,6 +62,7 @@ import {
   type PiContextTelemetry,
 } from './piContextTelemetryMarker';
 import { mapPiRpcEventToAgentMessages } from './eventMapping';
+import { PI_RPC_FLAVORS, removeScrubbedEnvKeys, type PiRpcFlavor, type PiRpcFlavorId } from './piRpcFlavor';
 import {
   createPiProviderFailureError,
   normalizePiProviderFailure,
@@ -78,15 +79,21 @@ import type {
 import {
   buildPiExtensionAskUserQuestionInput,
   buildPiExtensionUiResponse,
+  buildPiToolApprovalResponse,
+  buildPiToolApprovalInput,
   parsePiBlockingExtensionUiRequest,
+  parsePiExtensionUiCancel,
+  parsePiToolApprovalSelect,
   parsePiExtensionUserInput,
   type PiExtensionUiResponse,
 } from './piExtensionUiRequest';
 import {
-  createPiModelCatalogEntry,
   normalizePiThinkingEffort,
+  projectPiRpcModelCatalog,
   qualifyPiModelId,
+  type PiModelCatalogEntry,
 } from '@/backends/pi/models/piModelCatalog';
+import { PiRpcFrameReassembler } from './piRpcFrameReassembler';
 
 type PendingRpcRequest = {
   resolve: (response: PiRpcResponse) => void;
@@ -649,6 +656,8 @@ async function stopPiRpcProcess(child: ChildProcessWithoutNullStreams): Promise<
 }
 
 export type PiRpcSpawnOptions = {
+  /** Which pi-family agent this process is. Defaults to `pi`. */
+  flavor?: PiRpcFlavorId;
   cwd: string;
   command: string;
   args: string[];
@@ -677,6 +686,7 @@ export class PiRpcBackend implements AgentBackend {
     toolsBridgeConfigText: string | null;
   }>;
 
+  private readonly flavor: PiRpcFlavor;
   private process: ChildProcessWithoutNullStreams | null = null;
   private appendSystemPromptArtifact: ProtectedTempTextArtifact | null = null;
   private toolsBridgeConfigArtifact: ProtectedTempTextArtifact | null = null;
@@ -691,6 +701,8 @@ export class PiRpcBackend implements AgentBackend {
   private readonly pendingRequests = new Map<string, PendingRpcRequest>();
   private readonly openPromptRequestIds = new Set<string>();
   private readonly activeExtensionUiRequestIds = new Set<string>();
+  /** Active dialogs the provider already settled (timeout or `cancel` frame): no late answer is written for them. */
+  private readonly providerSettledExtensionUiRequestIds = new Set<string>();
   private readonly permissionHandler: AcpPermissionHandler | null;
   private pendingTurn: PendingTurn | null = null;
   private pendingTurnBarrier: Deferred<void> | null = null;
@@ -709,6 +721,19 @@ export class PiRpcBackend implements AgentBackend {
   private sessionModelsRefresh: Deferred<boolean> | null = null;
   private pendingModelObservation: { models: unknown[]; observedAt: number } | null = null;
   private modelRuntimeStateReady = false;
+  /** `modelCatalog: 'rpc'` flavors read the catalog once per spawned process. */
+  private rpcModelCatalogRequested = false;
+  /** Reassembles protocol v2 `rpc_chunk` frames; replaced on every spawn. */
+  private frameReassembler = new PiRpcFrameReassembler();
+  /** The child confirmed protocol v2: only then may `rpc_chunk` frames arrive. */
+  private rpcProtocolV2Active = false;
+  private rpcReadyFrameSeen = false;
+  /**
+   * Settles once the transport's frame limit is final for the current child: immediately for flavors
+   * without protocol v2, otherwise after the `ready` handshake (negotiated or not) or process exit.
+   * Large-response requests wait on it so they cannot be answered under the 1 MiB v1 limit.
+   */
+  private rpcTransportReady: Deferred<void> = (() => { const d = createDeferred<void>(); d.resolve(); return d; })();
   private currentThinkingLevel = 'medium';
   private sessionModelsObservedAt: number | null = null;
   private lastPublishedUsageKey: string | null = null;
@@ -735,11 +760,12 @@ export class PiRpcBackend implements AgentBackend {
 
   constructor(options: PiRpcSpawnOptions) {
     this.permissionHandler = options.permissionHandler ?? null;
+    this.flavor = PI_RPC_FLAVORS[options.flavor ?? 'pi'];
     this.options = {
       cwd: options.cwd,
       command: options.command,
       args: [...options.args],
-      env: { ...(options.env ?? {}) },
+      env: removeScrubbedEnvKeys(this.flavor, { ...(options.env ?? {}) }),
       happierSessionId: asNonEmptyString(options.happierSessionId) ?? null,
       appendSystemPromptText:
         typeof options.appendSystemPromptText === 'string' && options.appendSystemPromptText.trim().length > 0
@@ -771,6 +797,26 @@ export class PiRpcBackend implements AgentBackend {
       this.resolveSessionOpenRemainingMs(lifecycle, 'command discovery'),
     );
     return Array.isArray(catalog.commands) ? [...catalog.commands] : null;
+  }
+
+  /**
+   * Read the native model catalog (`get_available_models`) without opening a session or sending a turn.
+   * Only for `modelCatalog: 'rpc'` flavors; waits for the transport's frame limit to be final first.
+   */
+  async discoverModels(params: Readonly<{ timeoutMs: number; deadlineAt?: number; signal?: AbortSignal }>): Promise<PiModelCatalogEntry[] | null> {
+    if (this.flavor.modelCatalog !== 'rpc') throw new Error(`${this.flavor.agentId} does not discover models over RPC`);
+    const lifecycle: PiRpcSessionOpenLifecycle = { deadlineMs: params.deadlineAt ?? Date.now() + params.timeoutMs, signal: params.signal };
+    await this.ensureProcess(lifecycle);
+    await this.waitForSessionOpenPhase(this.rpcTransportReady.promise, lifecycle, 'transport negotiation');
+    const response = await this.sendCommand(
+      { type: 'get_available_models' },
+      this.resolveSessionOpenRemainingMs(lifecycle, 'model discovery'),
+      this.createSessionOpenCommandOptions(lifecycle),
+    );
+    const models = asRecord(response.data)?.models;
+    if (!Array.isArray(models)) return null;
+    const { entries } = projectPiRpcModelCatalog(models, { thinkingScale: this.flavor.id });
+    return models.length > 0 && entries.length === 0 ? null : entries;
   }
 
   async startSession(
@@ -1379,7 +1425,7 @@ export class PiRpcBackend implements AgentBackend {
     // Pi's RPC supports `set_thinking_level`. We expose it through the generic model-scoped option id.
     if (normalizedId !== 'reasoning_effort') return;
 
-    const level = normalizePiThinkingEffort(value);
+    const level = normalizePiThinkingEffort(value, this.flavor.id);
     if (!level) return;
 
     await this.sendProviderAffectingCommand({ type: 'set_thinking_level', level }, 30_000);
@@ -1550,9 +1596,11 @@ export class PiRpcBackend implements AgentBackend {
   }
 
   private async resolveProtectedSpawnArtifactArgs(): Promise<string[]> {
-    this.modelDiscoveryArtifact ??= await materializePiModelDiscoveryExtension({ background: true });
+    if (this.flavor.modelCatalog === 'extension') {
+      this.modelDiscoveryArtifact ??= await materializePiModelDiscoveryExtension({ background: true });
+    }
     return [
-      '--extension', this.modelDiscoveryArtifact.path,
+      ...(this.modelDiscoveryArtifact ? ['--extension', this.modelDiscoveryArtifact.path] : []),
       ...(await this.resolveToolsBridgeConfigArgs()),
       ...(await this.resolveAppendSystemPromptArgs()),
     ];
@@ -1584,10 +1632,10 @@ export class PiRpcBackend implements AgentBackend {
     this.refreshPiBrokerLoadNonceForNextSpawn();
     const child = spawn(this.options.command, params.args, {
       cwd: this.options.cwd,
-      env: {
+      env: removeScrubbedEnvKeys(this.flavor, {
         ...process.env,
         ...this.options.env,
-      },
+      }),
       stdio: 'pipe',
       windowsHide: true,
     });
@@ -1597,10 +1645,21 @@ export class PiRpcBackend implements AgentBackend {
     }
 
     const spawnedChild = child as ChildProcessWithoutNullStreams;
+    // Written before any other command can be queued, so every (re)spawn is opted in. The response
+    // carries no pending request and is ignored.
+    if (this.flavor.askDialogOptIn) {
+      spawnedChild.stdin.write(`${JSON.stringify({ id: 'happier-set-ask-dialog', type: 'set_ask_dialog', enabled: true })}\n`);
+    }
     this.settleModelDiscovery(false);
     this.sessionModelsRefresh = createDeferred<boolean>();
     this.pendingModelObservation = null;
     this.modelRuntimeStateReady = false;
+    this.rpcModelCatalogRequested = false;
+    this.frameReassembler = new PiRpcFrameReassembler();
+    this.rpcProtocolV2Active = false;
+    this.rpcReadyFrameSeen = false;
+    this.rpcTransportReady = createDeferred<void>();
+    if (!this.flavor.rpcProtocolV2) this.rpcTransportReady.resolve();
     this.process = spawnedChild;
     const stdoutLineReader = attachPiRpcJsonlLineReader(child.stdout, (line) => {
       if (this.process === spawnedChild) this.handleStdoutLine(line);
@@ -1615,6 +1674,7 @@ export class PiRpcBackend implements AgentBackend {
       if (this.process !== spawnedChild) return;
       this.process = null;
       this.settleModelDiscovery(false);
+      this.rpcTransportReady.resolve();
       stdoutLineReader.close();
       stderrLineReader.close();
       if (this.stdoutLineReader === stdoutLineReader) this.stdoutLineReader = null;
@@ -1853,7 +1913,7 @@ export class PiRpcBackend implements AgentBackend {
     await this.stopRpcProcessForRestart();
     await this.spawnRpcProcessWithProtectedArtifacts({
       argsBeforeProtected: this.options.args,
-      argsAfterProtected: ['--session', params.sessionArg],
+      argsAfterProtected: [this.flavor.resumeFlag, params.sessionArg],
     }, params.lifecycle);
 
     try {
@@ -1944,7 +2004,7 @@ export class PiRpcBackend implements AgentBackend {
     })();
     if (!parsed) return;
 
-    const record = asRecord(parsed);
+    const record = this.reassembleRpcFrame(parsed);
     if (!record) return;
     const extensionUserInput = parsePiExtensionUserInput(record);
     if (extensionUserInput !== null) {
@@ -1956,12 +2016,65 @@ export class PiRpcBackend implements AgentBackend {
       this.tracePiRpcFailureBoundary('stdout_record', record);
     }
 
+    if (record.type === 'ready' && this.flavor.rpcProtocolV2) {
+      this.handleRpcReadyFrame(record);
+      return;
+    }
+
     if (record.type === 'response') {
+      this.noteRpcResponseForTransport(record);
       this.handleResponse(record as PiRpcResponse);
       return;
     }
 
     this.handleEvent(record);
+  }
+
+  /** Returns the logical frame for one physical line, or null while chunks are outstanding or the frame is invalid. */
+  private reassembleRpcFrame(parsed: unknown): Record<string, unknown> | null {
+    const record = asRecord(parsed);
+    if (!record) return null;
+    if (record.type !== 'rpc_chunk' && !this.frameReassembler.hasPendingChunks) return record;
+    try {
+      if (record.type === 'rpc_chunk' && !this.rpcProtocolV2Active) {
+        throw new Error('rpc chunk received before protocol v2 negotiation');
+      }
+      return this.frameReassembler.push(record) ?? null;
+    } catch (error) {
+      logger.warnFile(`[${this.flavor.agentId}] Dropped an invalid RPC frame sequence`, error);
+      return null;
+    }
+  }
+
+  private handleRpcReadyFrame(ready: Record<string, unknown>): void {
+    this.rpcReadyFrameSeen = true;
+    const versions = Array.isArray(ready.supportedProtocolVersions) ? ready.supportedProtocolVersions : [];
+    if (!versions.includes(2)) {
+      this.rpcTransportReady.resolve();
+      return;
+    }
+    void this.sendCommand({ type: 'negotiate_protocol', protocolVersion: 2 }, 30_000, { processAlreadyEnsured: true })
+      .catch((error: unknown) => {
+        logger.warnFile(`[${this.flavor.agentId}] RPC protocol v2 negotiation failed; frames over 1 MiB stay unavailable`, error);
+        this.rpcTransportReady.resolve();
+      });
+  }
+
+  /**
+   * Switches chunk acceptance on in line order (before any later chunk line is read), and treats a
+   * response from a child that never sent `ready` as proof it speaks plain protocol v1.
+   */
+  private noteRpcResponseForTransport(response: Record<string, unknown>): void {
+    if (response.command === 'negotiate_protocol') {
+      const accepted = response.success === true && asRecord(response.data)?.protocolVersion === 2;
+      this.rpcProtocolV2Active = accepted;
+      if (!accepted) {
+        logger.warnFile(`[${this.flavor.agentId}] RPC protocol v2 was not accepted; frames over 1 MiB stay unavailable`);
+      }
+      this.rpcTransportReady.resolve();
+    } else if (!this.rpcReadyFrameSeen) {
+      this.rpcTransportReady.resolve();
+    }
   }
 
   private handleResponse(response: PiRpcResponse): void {
@@ -2179,6 +2292,11 @@ export class PiRpcBackend implements AgentBackend {
   }
 
   private handleEvent(event: Record<string, unknown>): void {
+    const cancelledDialogId = parsePiExtensionUiCancel(event);
+    if (cancelledDialogId) {
+      this.cancelProviderSettledExtensionUiRequest(cancelledDialogId, 'Pi cancelled the extension dialog');
+      return;
+    }
     const extensionRequest = parsePiBlockingExtensionUiRequest(event);
     if (extensionRequest) {
       this.notePendingTurnActivity(event);
@@ -2284,15 +2402,30 @@ export class PiRpcBackend implements AgentBackend {
   ): Promise<void> {
     if (!child || this.activeExtensionUiRequestIds.has(request.id)) return;
     this.activeExtensionUiRequestIds.add(request.id);
-    let providerTimedOut = false;
+    const providerSettled = () => this.providerSettledExtensionUiRequestIds.has(request.id);
     const timeout = typeof request.timeout === 'number'
       ? setTimeout(() => {
-        providerTimedOut = true;
-        this.permissionHandler?.cancelPendingRequest?.(request.id, 'Pi extension dialog timed out');
+        this.cancelProviderSettledExtensionUiRequest(request.id, 'Pi extension dialog timed out');
       }, request.timeout)
       : null;
     timeout?.unref?.();
     try {
+      const toolApproval = this.flavor.toolApprovalViaSelect && this.pendingTurn
+        ? parsePiToolApprovalSelect(request)
+        : null;
+      if (toolApproval) {
+        const result = this.permissionHandler
+          ? await this.permissionHandler.handleToolCall(
+            toolApproval.id,
+            toolApproval.toolName,
+            buildPiToolApprovalInput(toolApproval),
+            toolApproval.sessionGrantUnavailable ? { sessionGrantUnavailable: true } : undefined,
+          )
+          : { decision: 'denied' as const };
+        if (providerSettled()) return;
+        await this.writeExtensionUiResponse(child, buildPiToolApprovalResponse(toolApproval, result));
+        return;
+      }
       const result = this.permissionHandler
         ? await this.permissionHandler.handleToolCall(
           request.id,
@@ -2300,10 +2433,10 @@ export class PiRpcBackend implements AgentBackend {
           buildPiExtensionAskUserQuestionInput(request),
         )
         : { decision: 'denied' as const };
-      if (providerTimedOut) return;
+      if (providerSettled()) return;
       await this.writeExtensionUiResponse(child, buildPiExtensionUiResponse(request, result));
     } catch {
-      if (providerTimedOut) return;
+      if (providerSettled()) return;
       await this.writeExtensionUiResponse(child, {
         type: 'extension_ui_response',
         id: request.id,
@@ -2312,7 +2445,14 @@ export class PiRpcBackend implements AgentBackend {
     } finally {
       if (timeout) clearTimeout(timeout);
       this.activeExtensionUiRequestIds.delete(request.id);
+      this.providerSettledExtensionUiRequestIds.delete(request.id);
     }
+  }
+
+  private cancelProviderSettledExtensionUiRequest(requestId: string, reason: string): void {
+    if (!this.activeExtensionUiRequestIds.has(requestId)) return;
+    this.providerSettledExtensionUiRequestIds.add(requestId);
+    this.permissionHandler?.cancelPendingRequest?.(requestId, reason);
   }
 
   private async writeExtensionUiResponse(
@@ -3277,7 +3417,7 @@ export class PiRpcBackend implements AgentBackend {
   }
 
   private async getCommands(options: PiRpcCommandOptions = {}, timeoutMs = 30_000): Promise<PiRpcCommandsData> {
-    const response = await this.sendCommand({ type: 'get_commands' }, timeoutMs, options);
+    const response = await this.sendCommand({ type: this.flavor.commandsRpc }, timeoutMs, options);
     return (asRecord(response.data) ?? {}) as PiRpcCommandsData;
   }
 
@@ -3289,22 +3429,9 @@ export class PiRpcBackend implements AgentBackend {
     if (!this.modelRuntimeStateReady || !this.sessionModelState || this.pendingModelObservation === null) return;
     const { models, observedAt } = this.pendingModelObservation;
     this.pendingModelObservation = null;
-    const nextModelProviderById = new Map<string, string>();
-    const nextModels = models.flatMap((entry) => {
-      const model = asRecord(entry);
-      const id = asNonEmptyString(model?.id);
-      const provider = asNonEmptyString(model?.provider);
-      if (!id || !provider) return [];
-      const qualifiedId = qualifyPiModelId(provider, id);
-      const name = asNonEmptyString(model?.name);
-      nextModelProviderById.set(id, provider);
-      if (qualifiedId) nextModelProviderById.set(qualifiedId, provider);
-      const projected = createPiModelCatalogEntry({
-        provider, modelId: id, ...(name ? { name } : {}),
-        supportsThinking: model?.reasoning === true,
-        thinkingEffort: this.currentThinkingLevel,
-      });
-      return projected ? [projected] : [];
+    const { entries: nextModels, providerById: nextModelProviderById } = projectPiRpcModelCatalog(models, {
+      thinkingEffort: this.currentThinkingLevel,
+      thinkingScale: this.flavor.id,
     });
     if (models.length > 0 && nextModels.length === 0) {
       logger.infoFile('[pi] Invalid model discovery; retaining the last available model list');
@@ -3322,6 +3449,25 @@ export class PiRpcBackend implements AgentBackend {
     this.settleModelDiscovery(true);
   }
 
+  private requestRpcModelCatalog(isCurrent: () => boolean): void {
+    if (this.flavor.modelCatalog !== 'rpc' || this.rpcModelCatalogRequested) return;
+    this.rpcModelCatalogRequested = true;
+    void this.rpcTransportReady.promise.then(() => this.sendCommand({ type: 'get_available_models' }, 30_000, { processAlreadyEnsured: true })).then((response) => {
+      if (!isCurrent()) return;
+      const models = asRecord(response.data)?.models;
+      if (!Array.isArray(models) || models.length === 0) {
+        logger.infoFile(`[${this.flavor.agentId}] get_available_models returned no models; retaining the last available model list`);
+        this.settleModelDiscovery(false);
+        return;
+      }
+      this.pendingModelObservation = { models, observedAt: Date.now() };
+      this.publishPendingModelObservation();
+    }).catch((error: unknown) => {
+      logger.warnFile(`[${this.flavor.agentId}] get_available_models failed`, error);
+      this.settleModelDiscovery(false);
+    });
+  }
+
   private publishRuntimeState(state: PiRpcStateData): void {
     const modelRecord = asRecord(state.model);
     const currentModelIdRaw = asNonEmptyString(modelRecord?.id) ?? '';
@@ -3332,7 +3478,7 @@ export class PiRpcBackend implements AgentBackend {
     if (currentModelProvider) {
       this.currentModelProvider = currentModelProvider;
     }
-    this.currentThinkingLevel = normalizePiThinkingEffort(state.thinkingLevel) ?? 'medium';
+    this.currentThinkingLevel = normalizePiThinkingEffort(state.thinkingLevel, this.flavor.id) ?? 'medium';
 
     const normalized: Array<{ id: string; name: string; description: string; modelOptions?: unknown[] }> =
       (this.sessionModelState?.availableModels ?? []).map((m) => ({
@@ -3373,6 +3519,7 @@ export class PiRpcBackend implements AgentBackend {
 
     this.modelRuntimeStateReady = true;
     this.publishPendingModelObservation();
+    this.requestRpcModelCatalog(isCurrentPublication);
 
     this.availableCommandsKnownForCurrentPublication = false;
     const availableCommandsRefresh = this.getCommands({ processAlreadyEnsured: true }).then((commands) => {

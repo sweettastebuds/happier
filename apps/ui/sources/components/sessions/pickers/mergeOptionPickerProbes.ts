@@ -19,6 +19,7 @@ export function mergeOptionPickerProbes(
                 ? 'refreshing'
                 : 'idle';
 
+    const failed = candidates.filter((candidate) => candidate.error === true);
     const refreshFns = candidates
         .map((candidate) => candidate.onRefresh)
         .filter((fn): fn is () => void => typeof fn === 'function');
@@ -31,7 +32,10 @@ export function mergeOptionPickerProbes(
 
     const merged: OptionPickerProbeState = {
         phase,
-        ...(candidates.some((candidate) => candidate.error === true) ? { error: true } : {}),
+        ...(failed.length > 0 ? { error: true } : {}),
+        ...(failed.length > 0 && failed.every((candidate) => candidate.errorReason === 'not_signed_in')
+            ? { errorReason: 'not_signed_in' as const }
+            : {}),
         ...(refreshFns.length > 0
             ? {
                 onRefresh: () => {

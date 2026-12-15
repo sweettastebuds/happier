@@ -28,6 +28,7 @@ import { shouldDenyAgentSessionTitleToolCall } from './codingPromptTitlePermissi
 import { resolveSessionCodingPromptSettingsFromSession } from '../prompting/coding/resolveSessionCodingPromptSettings';
 import { resolveAgentRequestKind } from './requestKind';
 import { isTrustedAlwaysAutoApproveToolName } from './alwaysAutoApproveToolName';
+import { isTrustedHappierToolsShellBridgeToolCall } from './happierToolsShellBridgeApproval';
 
 export type { PermissionResult, PendingRequest };
 
@@ -112,8 +113,11 @@ export class ProviderEnforcedPermissionHandler extends BasePermissionHandler {
     }
   }
 
-  private isAlwaysAutoApprove(toolName: string, input: unknown): boolean {
+  private isAlwaysAutoApprove(toolName: string, input: unknown, context?: AcpPermissionCallContext): boolean {
     if (isSafeFirstPartyHappierActionToolCall({ toolName, input })) return true;
+    // `sessionGrantUnavailable` is the provider's statement that the displayed command has no per-call
+    // identity (truncated, redacted, or not a concrete shell command): those must still prompt.
+    if (context?.sessionGrantUnavailable !== true && isTrustedHappierToolsShellBridgeToolCall(toolName, input)) return true;
     return isTrustedAlwaysAutoApproveToolName(toolName, this.alwaysAutoApproveToolNameIncludes);
   }
 
@@ -143,7 +147,7 @@ export class ProviderEnforcedPermissionHandler extends BasePermissionHandler {
     if (isFullAccessPermissionMode(context?.permissionMode ?? this.currentPermissionMode) && resolveAgentRequestKind(toolName) === 'permission') {
       return { decision: 'approved' };
     }
-    if (this.isAlwaysAutoApprove(toolName, input)) {
+    if (this.isAlwaysAutoApprove(toolName, input, context)) {
       return { decision: 'approved' };
     }
     return null;
@@ -161,7 +165,13 @@ export class ProviderEnforcedPermissionHandler extends BasePermissionHandler {
     }
     // Provider continuations retain the policy of their admitted input.
     const permissionMode = context?.permissionMode;
-    const admittedContext = permissionMode === undefined ? undefined : Object.freeze({ permissionMode });
+    const sessionGrantUnavailable = context?.sessionGrantUnavailable;
+    const admittedContext = permissionMode === undefined && !sessionGrantUnavailable
+      ? undefined
+      : Object.freeze({
+        ...(permissionMode === undefined ? {} : { permissionMode }),
+        ...(sessionGrantUnavailable ? { sessionGrantUnavailable } : {}),
+      });
     const immediateDecision = this.getImmediateDecision(toolCallId, toolName, input, admittedContext);
     if (immediateDecision) {
       this.recordAutoDecision(toolCallId, toolName, input, immediateDecision.decision);
@@ -181,6 +191,7 @@ export class ProviderEnforcedPermissionHandler extends BasePermissionHandler {
       toolName,
       input,
       admittedContext ? () => this.getImmediateDecision(toolCallId, toolName, input, admittedContext) : undefined,
+      sessionGrantUnavailable ? { sessionGrantUnavailable } : undefined,
     );
     logger.debug(`${this.getLogPrefix()} Permission request sent for tool: ${toolName} (${toolCallId})`);
     return await pending;

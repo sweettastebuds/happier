@@ -49,6 +49,31 @@ describe('AgentInputModelDiscoveryDetail', () => {
         expect(invoke.mock.calls[0]?.[2]).toEqual({ serverId: 'server-session' });
         await screen.unmount();
     });
+    it('exposes the typed not-signed-in reason only while the static fallback is failing, and never as a stale reason', async () => {
+        let state: AgentInputModelDetailState | undefined;
+        const staticList = (reason?: string) => ({ supported: true, response: { ok: true, result: {
+            availableModels: [{ id: 'static-a', name: 'Static A' }], supportsFreeform: false,
+            source: 'static', refreshError: true, cacheable: false, ...(reason ? { refreshErrorReason: reason } : {}),
+        } } });
+        invoke.mockResolvedValueOnce(staticList('not_signed_in')).mockResolvedValueOnce(staticList('unknown_future_reason')).mockResolvedValueOnce(result('signed-in'));
+        const screen = await renderScreen(<AgentInputModelDiscoveryDetail agentId="codex" metadata={null} modelOptions={models}
+            discovery={() => discovery} renderDetail={(next) => { state = next; return null; }} />);
+        await flushHookEffects();
+        expect(state?.probe).toMatchObject({ error: true, errorReason: 'not_signed_in' });
+        expect(state?.modelOptions.some((option) => option.value === 'static-a')).toBe(true);
+
+        // A reason this client does not know falls back to the generic failure.
+        await act(async () => { state?.probe?.onRefresh?.(); });
+        expect(state?.probe?.error).toBe(true);
+        expect(state?.probe).not.toHaveProperty('errorReason');
+
+        // After sign-in the next refresh succeeds and neither the failure nor its reason lingers.
+        await act(async () => { state?.probe?.onRefresh?.(); });
+        expect(state?.probe?.error).toBeFalsy();
+        expect(state?.probe).not.toHaveProperty('errorReason');
+        await screen.unmount();
+    });
+
     it('stops transient retries when the detail closes and leaves read-only discovery idle', async () => {
         vi.useFakeTimers();
         try {

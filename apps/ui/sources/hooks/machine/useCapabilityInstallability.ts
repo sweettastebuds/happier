@@ -5,6 +5,7 @@ import type { CapabilitiesInvokeRequest } from '@/sync/ops';
 import type { CapabilityId } from '@/sync/api/capabilities/capabilitiesProtocol';
 import { AsyncTtlCache } from '@happier-dev/protocol';
 import { fireAndForget } from '@/utils/system/fireAndForget';
+import { isProviderInstallRefusalCode } from './providerInstallRefusal';
 
 export type CapabilityInstallability =
     | Readonly<{ kind: 'unknown' }>
@@ -12,12 +13,6 @@ export type CapabilityInstallability =
     | Readonly<{ kind: 'installable' }>
     | Readonly<{ kind: 'not-installable'; code?: string; message?: string }>
     | Readonly<{ kind: 'error'; code?: string; message?: string }>;
-
-const NOT_INSTALLABLE_ERROR_CODES = new Set<string>([
-    'install-not-available',
-    'unsupported-method',
-    'unsupported-platform',
-]);
 
 const TTL_INSTALLABILITY_OK_MS = 10 * 60_000;
 const TTL_INSTALLABILITY_ERROR_MS = 10_000;
@@ -106,7 +101,7 @@ export function useCapabilityInstallability(params: Readonly<{
             }
 
             const code = invoke.response.error.code;
-            if (typeof code === 'string' && NOT_INSTALLABLE_ERROR_CODES.has(code)) {
+            if (isProviderInstallRefusalCode(code)) {
                 return { kind: 'not-installable', code, message: invoke.response.error.message };
             }
 

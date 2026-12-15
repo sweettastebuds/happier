@@ -80,6 +80,8 @@ export type ClaudeModelCatalogResolution = Readonly<{
   source: 'dynamic' | 'static';
   observedAt?: number;
   refreshError?: boolean;
+  /** Why the refresh failed, when that is established: the user is not signed in to Claude. */
+  refreshErrorReason?: 'not_signed_in';
 }>;
 
 type CatalogCacheEntry = Readonly<{ resolution: ClaudeModelCatalogResolution; expiresAtMs: number }>;
@@ -183,6 +185,9 @@ export async function resolveClaudeModelCatalogResolution(
   // placeholder key would let one unreadable credential file evict a valid catalog for the whole
   // failure TTL, so degrade to the curated catalog for this call only and leave the cache untouched.
   if (!target) return { models: resolveStaticClaudeModels(), source: 'static', refreshError: true };
+  if (target.credential === null) {
+    return { models: resolveStaticClaudeModels(), source: 'static', refreshError: true, refreshErrorReason: 'not_signed_in' };
+  }
 
   const cacheKey = target.cacheIdentity;
   const cached = catalogCache.get(cacheKey);

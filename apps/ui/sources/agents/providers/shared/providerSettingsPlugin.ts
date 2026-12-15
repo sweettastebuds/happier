@@ -74,7 +74,8 @@ export type ProviderSettingsPlugin = Readonly<{
     providerId: AgentId;
     title: TranslatableText;
     icon: Readonly<{ ionName: string; color: ProviderSettingsIconColor }>;
-    ExtraSectionsComponent?: React.ComponentType<Readonly<{ providerId: AgentId }>>;
+    /** `machineId`/`serverId` name the machine the screen is targeting; sections that act on one machine read them. */
+    ExtraSectionsComponent?: React.ComponentType<Readonly<{ providerId: AgentId; machineId?: string | null; serverId?: string | null }>>;
     /**
      * Provider-owned setting definitions (flat keys only).
      * Keys must be globally unique across all settings.

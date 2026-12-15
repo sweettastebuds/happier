@@ -57,7 +57,12 @@ export const claudePreflightModelsProbeAdapter: PreflightSessionControlsProbeAda
       processEnv,
     });
     if (resolution.source === 'static') {
-      return { availableModels: resolution.models, source: 'static', refreshError: resolution.refreshError };
+      return {
+        availableModels: resolution.models,
+        source: 'static',
+        refreshError: resolution.refreshError,
+        ...(resolution.refreshError && resolution.refreshErrorReason ? { refreshErrorReason: resolution.refreshErrorReason } : {}),
+      };
     }
     const installedCapabilities = await probeClaudeInstalledRuntimeCapabilities({
       cwd, timeoutMs, processEnv,

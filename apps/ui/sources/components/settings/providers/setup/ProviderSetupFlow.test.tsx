@@ -3,14 +3,15 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createModalModuleMock, renderScreen } from '@/dev/testkit';
+import type { MachineCapabilitiesInvokeResult } from '@/sync/ops';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const tauriDesktopState = vi.hoisted(() => ({ value: true }));
 const capabilitiesState = vi.hoisted(() => ({
-    invoke: vi.fn(async () => ({
-        supported: true as const,
-        response: { ok: true as const, result: null },
+    invoke: vi.fn(async (): Promise<MachineCapabilitiesInvokeResult> => ({
+        supported: true,
+        response: { ok: true, result: null },
     })),
 }));
 
@@ -225,5 +226,43 @@ describe('ProviderSetupFlow', () => {
         const icon = option?.props.icon as React.ReactElement<Record<string, unknown>>;
         expect(typeof icon.type === 'function' ? icon.type.name : icon.type).toBe('AgentIcon');
         expect(icon.props.agentId).toBe('cursor');
+    });
+    it('does not offer install for a provider Happier has no managed install for, and points to its guide', async () => {
+        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
+        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+            providerIds: ['codex', 'kiro'],
+        }));
+
+        const kiro = screen.findByTestId('provider-setup-option-kiro');
+        expect(kiro?.props.selected).toBe(false);
+        expect(kiro?.props.subtitle).toBe('settingsProviders.cliInstaller.notManaged');
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+        expect(capabilitiesState.invoke.mock.calls.map((call) => ((call as unknown[])[1] as { id?: string } | undefined)?.id)).toEqual(['cli.codex']);
+    });
+
+    /**
+     * A spec-managed provider can still be refused by the daemon on this machine (for example a
+     * platform with no recipe). That response must read as unmanaged, never as "Install failed".
+     */
+    it('presents a daemon-refused install as unmanaged rather than a failure', async () => {
+        capabilitiesState.invoke.mockResolvedValueOnce({
+            supported: true,
+            response: {
+                ok: false,
+                error: { code: 'install-not-available', message: 'No auto-install recipe available for codex on linux.' },
+            },
+        });
+
+        const { ProviderSetupFlow } = await import('./ProviderSetupFlow');
+        const screen = await renderScreen(React.createElement(ProviderSetupFlow, {
+            providerIds: ['codex'],
+        }));
+
+        await screen.pressByTestIdAsync('provider-setup-start-card');
+
+        const option = screen.findByTestId('provider-setup-option-codex');
+        expect(option?.props.subtitle).toBe('settingsProviders.cliInstaller.notManaged');
+        expect(option?.props.subtitle).not.toBe('settingsProviders.cliInstaller.installFailed');
     });
 });

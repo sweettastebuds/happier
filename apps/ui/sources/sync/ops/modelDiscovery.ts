@@ -9,6 +9,7 @@ import {
     writeDynamicModelProbeCacheSuccess,
     writeDynamicModelProbeCacheTransientSuccess,
     type DynamicModelProbeCacheEntry,
+    type DynamicModelProbeErrorReason,
 } from '@/sync/domains/models/dynamicModelProbeCache';
 import { parsePreflightModelListFromProbeModelsResult } from '@/sync/domains/models/parsePreflightModelListFromProbeModelsResult';
 import { stableJsonStringify } from '@/utils/json/stableJsonStringify';
@@ -27,6 +28,7 @@ export async function discoverMachineModels(params: Readonly<{
     if (!params.bypassCache && isDynamicModelProbeCacheFresh(cached)) return cached;
 
     return runDynamicModelProbeDedupe(params.cacheKey, async () => {
+        let failureReason: DynamicModelProbeErrorReason | undefined;
         try {
             const response = await machineCapabilitiesInvoke(params.machineId, {
                 id: `cli.${params.agentType}`,
@@ -46,6 +48,8 @@ export async function discoverMachineModels(params: Readonly<{
                     const previousList = previous?.kind === 'success' ? previous.value : null;
                     const list = previousList && stableJsonStringify(previousList) === stableJsonStringify(parsed) ? previousList : parsed;
                     const failed = record.refreshError === true || (record.source === 'static' && record.refreshError !== false);
+                    // Additive field from newer daemons; an absent or unknown value is the generic failure.
+                    if (failed && record.refreshErrorReason === 'not_signed_in') failureReason = 'not_signed_in';
                     const observedAt = typeof record.observedAt === 'number' && Number.isFinite(record.observedAt)
                         ? record.observedAt : Date.now();
                     if (!failed) {
@@ -66,7 +70,7 @@ export async function discoverMachineModels(params: Readonly<{
         } catch {
             // Transport failures are visible through the resource error state, including retained data.
         }
-        writeDynamicModelProbeCacheError(params.cacheKey);
+        writeDynamicModelProbeCacheError(params.cacheKey, Date.now(), failureReason);
         return readDynamicModelProbeCache(params.cacheKey);
     });
 }

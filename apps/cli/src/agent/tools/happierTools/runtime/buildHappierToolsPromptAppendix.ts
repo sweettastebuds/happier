@@ -1,16 +1,23 @@
-import { buildHappierToolsShellBridgeCommand } from '@/agent/tools/happierTools/runtime/buildHappierToolsShellBridgeCommand';
+import {
+  buildHappierToolsShellBridgeCommand as buildBridgeCommand,
+  type HappierToolsShellBridgeCommandOptions,
+} from '@/agent/tools/happierTools/runtime/buildHappierToolsShellBridgeCommand';
 
 import { DEFAULT_CODING_PROMPT_BEHAVIOR_V1, type CodingPromptSessionTitleUpdatesModeV1 } from '@happier-dev/protocol';
 
 export function buildHappierToolsPromptAppendix(params: Readonly<{
   sessionId: string;
   directory: string;
+  /** Forwarded to every generated bridge command; see `AgentToolsConfig.shellBridgeContextEnv`. */
+  contextEnv?: HappierToolsShellBridgeCommandOptions['contextEnv'];
   sessionTitleUpdatesMode?: CodingPromptSessionTitleUpdatesModeV1;
   memoryRecallGuidance?: Readonly<{
     enabled?: boolean;
     machineId?: string | null;
   }>;
 }>): string {
+  const buildHappierToolsShellBridgeCommand = (args: readonly string[]) =>
+    buildBridgeCommand(args, { contextEnv: params.contextEnv });
   const listCommand = buildHappierToolsShellBridgeCommand([
     'list',
     '--session-id',

@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const boundary = vi.hoisted(() => ({ model: 'old', fail: false, probes: 0 }));
@@ -51,4 +54,18 @@ it('reports policy-disabled Claude discovery as intentional static success', asy
   });
   expect(result).toMatchObject({ source: 'static', refreshError: false });
   expect(result.availableModels.length).toBeGreaterThan(1);
+});
+
+it('carries the not-signed-in reason with the static Claude list when no credential exists', async () => {
+  const claudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-signed-out-'));
+  try {
+    const result = await probeAgentModelsBestEffort({
+      agentId: 'claude', cwd: process.cwd(), timeoutMs: 1_000, bypassCache: true,
+      processEnv: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: claudeConfigDir },
+    });
+    expect(result).toMatchObject({ source: 'static', refreshError: true, refreshErrorReason: 'not_signed_in' });
+    expect(result.availableModels.length).toBeGreaterThan(1);
+  } finally {
+    await rm(claudeConfigDir, { recursive: true, force: true });
+  }
 });

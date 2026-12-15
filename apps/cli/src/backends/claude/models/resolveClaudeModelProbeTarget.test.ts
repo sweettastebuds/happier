@@ -146,6 +146,37 @@ describe('resolveClaudeModelProbeTarget', () => {
     }
   });
 
+  it('reports no credential only when none exists, never for an unusable one', async () => {
+    const claudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-no-credential-'));
+    try {
+      const processEnv = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: claudeConfigDir };
+      await expect(resolveClaudeModelProbeTarget({ timeoutMs: 5_000, processEnv }))
+        .resolves.toEqual({ credential: null, unavailable: 'no_credential' });
+
+      // A saved login that cannot be used is a failure to read it, not proof that nobody is signed in.
+      await writeFile(join(claudeConfigDir, '.credentials.json'), '{ not json');
+      await expect(resolveClaudeModelProbeTarget({ timeoutMs: 5_000, processEnv })).resolves.toBeNull();
+      await writeFile(join(claudeConfigDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: ' ', scopes: [] } }));
+      await expect(resolveClaudeModelProbeTarget({ timeoutMs: 5_000, processEnv })).resolves.toBeNull();
+    } finally {
+      await rm(claudeConfigDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not claim the user is signed out on macOS, where an unreadable Keychain looks like no login', async () => {
+    const claudeConfigDir = await mkdtemp(join(tmpdir(), 'happier-claude-keychain-'));
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+    try {
+      await expect(resolveClaudeModelProbeTarget({ timeoutMs: 5_000,
+        processEnv: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: claudeConfigDir },
+      })).resolves.toBeNull();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+      await rm(claudeConfigDir, { recursive: true, force: true });
+    }
+  });
+
   it('fails closed on an invalid explicit endpoint', async () => {
     await expect(resolveClaudeModelProbeTarget({ timeoutMs: 5_000,
       processEnv: {

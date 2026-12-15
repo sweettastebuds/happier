@@ -3711,6 +3711,29 @@ export const en = {
     },
 
     settingsProviders: {
+        hermesGatewayService: {
+            title: "Hermes gateway service",
+            footer: "Hermes can run its own gateway as a background service, so it is always ready. Without it, Happier asks Hermes to start a gateway when needed, and Hermes stops it after about 10 minutes of inactivity.",
+            checking: "Checking the gateway service…",
+            installed: "Installed",
+            startsAtLogin: "Starts when you log in. Happier leaves it as it is.",
+            notAtLogin: "Not set to start when you log in. Happier leaves it as it is.",
+            install: "Install gateway service",
+            installSubtitle: "Starts when you log in and keeps a full Hermes gateway running in the background.",
+            installing: "Installing the gateway service…",
+            unavailable: "Not available on this machine",
+            unavailableContainer: "Containers can't run Hermes's gateway service.",
+            unavailableManaged: "Hermes is managed by another tool on this machine, so it can't install the service.",
+            unavailableOther: "This machine has no supported service manager for Hermes.",
+            unknown: "Couldn't check the gateway service",
+            unknownSubtitle: "Hermes didn't answer. Try again in a moment.",
+            retry: "Try again",
+            failedTitle: "Couldn't install the gateway service",
+            failedFallback: "Hermes didn't say why. Try again, or run \"hermes gateway install\" on the machine.",
+            confirmTitle: "Install the Hermes gateway service?",
+            confirmMessage: "This installs a background service that starts when you log in and runs a full Hermes gateway, including any messaging platforms and scheduled jobs you have set up. You can remove it later with \"hermes gateway uninstall\". If an older Hermes gateway service is installed, Hermes replaces it.",
+            confirmButton: "Install",
+        },
         sessionRetention: {
             invalidSettings: "Repair the invalid Claude settings JSON, then reconnect this machine to retry.",
             permissionDenied: "Allow access to the Claude settings file, then reconnect this machine to retry.",
@@ -3837,6 +3860,7 @@ export const en = {
             installTitle: ({ provider }: { provider: string }) => `Install ${provider} CLI`,
             reinstallTitle: ({ provider }: { provider: string }) => `Reinstall ${provider} CLI`,
             autoInstallUnavailable: 'Auto-install is not available for this machine.',
+            notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier does not manage the ${provider} CLI. Install it yourself: ${url}`,
             installSubtitle: 'Installs the provider CLI on the selected machine (best-effort).',
             reinstallSubtitle: 'Re-runs the provider installer even if the CLI is already present.',
             confirmInstallTitle: ({ provider }: { provider: string }) => `Install ${provider} CLI?`,
@@ -4225,6 +4249,12 @@ export const en = {
             },
             codebuddy: {
                 title: "CodeBuddy"
+            },
+            omp: {
+                title: "Oh My Pi"
+            },
+            hermes: {
+                title: "Hermes Agent"
             },
             grok: {
                 title: "Grok Build"
@@ -4649,6 +4679,7 @@ export const en = {
         networkError: 'Network error occurred',
         serverError: 'Server error occurred',
         unknownError: 'An unknown error occurred',
+        modelListSignInRequired: 'Sign in to this agent to see its full model list',
         connectionTimeout: 'Connection timed out',
         authenticationFailed: 'Authentication failed',
         permissionDenied: 'Permission denied',
@@ -6477,8 +6508,12 @@ export const en = {
         fxSessionIdCopied: 'FX Session ID copied to clipboard',
         droidSessionId: 'Factory Droid Session ID',
         codebuddySessionId: 'CodeBuddy Session ID',
+        ompSessionId: 'Oh My Pi Session ID',
+        hermesSessionId: 'Hermes Agent Session ID',
         droidSessionIdCopied: 'Factory Droid Session ID copied to clipboard',
         codebuddySessionIdCopied: 'CodeBuddy Session ID copied to clipboard',
+        ompSessionIdCopied: 'Oh My Pi Session ID copied to clipboard',
+        hermesSessionIdCopied: 'Hermes Agent Session ID copied to clipboard',
         customAcpSessionId: 'Custom ACP Session ID',
         grokSessionId: "Grok Session ID",
         grokSessionIdCopied: "Grok Session ID copied to clipboard",
@@ -6738,6 +6773,8 @@ export const en = {
             fx: 'FX',
             droid: 'Factory Droid',
             codebuddy: 'CodeBuddy',
+            omp: 'Oh My Pi',
+            hermes: 'Hermes Agent',
             customAcp: 'Custom ACP',
             pi: 'Pi',
             copilot: 'Copilot',
@@ -6748,6 +6785,16 @@ export const en = {
         auggieIndexingChip: {
             on: 'Indexing on',
             off: 'Indexing off',
+        },
+        hermesProfileChip: {
+          title: "Hermes profile",
+          active: "Active profile",
+          activeSubtitle: "Use the profile Hermes has selected",
+          currentlyActive: "Currently active",
+          loading: "Loading profiles…",
+          error: "Couldn't list Hermes profiles",
+          notInstalled: "Hermes isn't installed on this machine",
+          footer: "The profile is fixed when the session starts and is used every time it resumes.",
         },
           model: {
               title: 'MODEL',
@@ -10967,6 +11014,8 @@ settingsSession: {
             fxSubtitleExperimental: 'FX CLI (experimental)',
             droidSubtitleExperimental: 'Factory Droid CLI (experimental)',
             codebuddySubtitleExperimental: 'CodeBuddy Code CLI (experimental)',
+            ompSubtitleExperimental: 'Oh My Pi CLI (experimental)',
+            hermesSubtitleExperimental: 'Hermes Agent CLI (experimental)',
             customAcpSubtitleExperimental: 'Custom ACP CLI (experimental)',
             grokSubtitleExperimental: "Grok Build CLI (experimental)",
             piSubtitleExperimental: 'Pi CLI (experimental)',

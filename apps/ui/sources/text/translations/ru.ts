@@ -3947,6 +3947,29 @@ export const ru: TranslationStructure = {
     },
 
   settingsProviders: {
+      hermesGatewayService: {
+          title: "Служба шлюза Hermes",
+          footer: "Hermes может запускать собственный шлюз как фоновую службу, чтобы всегда быть наготове. Без службы Happier просит Hermes запустить шлюз, когда он нужен, а Hermes останавливает его примерно через 10 минут бездействия.",
+          checking: "Проверяем службу шлюза…",
+          installed: "Установлена",
+          startsAtLogin: "Запускается при входе в систему. Happier её не меняет.",
+          notAtLogin: "Не запускается при входе в систему. Happier её не меняет.",
+          install: "Установить службу шлюза",
+          installSubtitle: "Запускается при входе в систему и держит в фоне полноценный шлюз Hermes.",
+          installing: "Устанавливаем службу шлюза…",
+          unavailable: "Недоступно на этом компьютере",
+          unavailableContainer: "В контейнерах служба шлюза Hermes работать не может.",
+          unavailableManaged: "На этом компьютере Hermes управляется другим инструментом, поэтому служба не может быть установлена.",
+          unavailableOther: "На этом компьютере нет диспетчера служб, который поддерживает Hermes.",
+          unknown: "Не удалось проверить службу шлюза",
+          unknownSubtitle: "Hermes не ответил. Попробуйте ещё раз чуть позже.",
+          retry: "Повторить",
+          failedTitle: "Не удалось установить службу шлюза",
+          failedFallback: "Hermes не назвал причину. Повторите попытку или выполните «hermes gateway install» на компьютере.",
+          confirmTitle: "Установить службу шлюза Hermes?",
+          confirmMessage: "Будет установлена фоновая служба, которая запускается при входе в систему и выполняет полноценный шлюз Hermes, включая настроенные платформы обмена сообщениями и запланированные задачи. Позже её можно удалить командой «hermes gateway uninstall». Если установлена более старая служба шлюза Hermes, Hermes заменит её.",
+          confirmButton: "Установить",
+      },
         sessionRetention: {
             invalidSettings: "Исправьте JSON настроек Claude и переподключите компьютер для повторной попытки.",
             permissionDenied: "Разрешите доступ к файлу настроек Claude и переподключите компьютер.",
@@ -4077,6 +4100,7 @@ export const ru: TranslationStructure = {
       reinstallTitle: ({ provider }: { provider: string }) =>
         `Переустановить ${provider} CLI`,
       autoInstallUnavailable: "Авто-установка недоступна для этой машины.",
+      notManaged: ({ provider, url }: { provider: string; url: string }) => `Happier не управляет CLI ${provider}. Установите её самостоятельно: ${url}`,
       installSubtitle:
         "Устанавливает CLI провайдера на выбранной машине (best-effort).",
       reinstallSubtitle:
@@ -4449,6 +4473,8 @@ export const ru: TranslationStructure = {
             fx: { title: "FX" },
             droid: { title: "Factory Droid" },
             codebuddy: { title: "CodeBuddy" },
+            omp: { title: "Oh My Pi" },
+            hermes: { title: "Hermes Agent" },
             grok: {
                 title: "Grok Build"
             },
@@ -4903,6 +4929,7 @@ export const ru: TranslationStructure = {
     networkError: "Произошла ошибка сети",
     serverError: "Произошла ошибка сервера",
     unknownError: "Произошла неизвестная ошибка",
+    modelListSignInRequired: "Войдите в этого агента, чтобы увидеть полный список моделей",
     connectionTimeout: "Время соединения истекло",
     authenticationFailed: "Ошибка авторизации",
     permissionDenied: "Доступ запрещен",
@@ -5765,8 +5792,12 @@ export const ru: TranslationStructure = {
     fxSessionIdCopied: "ID сессии FX скопирован в буфер обмена",
     droidSessionId: "ID сессии Factory Droid",
     codebuddySessionId: "ID сессии CodeBuddy",
+    ompSessionId: "ID сессии Oh My Pi",
+    hermesSessionId: "ID сессии Hermes Agent",
     droidSessionIdCopied: "ID сессии Factory Droid скопирован в буфер обмена",
     codebuddySessionIdCopied: "ID сессии CodeBuddy скопирован в буфер обмена",
+    ompSessionIdCopied: "ID сессии Oh My Pi скопирован в буфер обмена",
+    hermesSessionIdCopied: "ID сессии Hermes Agent скопирован в буфер обмена",
     customAcpSessionId: "ID пользовательской ACP-сессии",
     grokSessionId: "ID сессии Grok",
     grokSessionIdCopied: "ID сессии Grok скопирован в буфер обмена",
@@ -7094,6 +7125,8 @@ export const ru: TranslationStructure = {
       fx: "FX",
       droid: "Factory Droid",
       codebuddy: "CodeBuddy",
+      omp: "Oh My Pi",
+      hermes: "Hermes Agent",
       customAcp: "Пользовательский АКП",
       pi: "Pi",
       copilot: "Copilot",
@@ -7103,6 +7136,16 @@ export const ru: TranslationStructure = {
     auggieIndexingChip: {
       on: "Индексация включена",
       off: "Индексация выключена",
+    },
+    hermesProfileChip: {
+      title: "Профиль Hermes",
+      active: "Активный профиль",
+      activeSubtitle: "Использовать профиль, выбранный в Hermes",
+      currentlyActive: "Сейчас активен",
+      loading: "Загрузка профилей…",
+      error: "Не удалось получить список профилей Hermes",
+      notInstalled: "Hermes не установлен на этой машине",
+      footer: "Профиль фиксируется при запуске сессии и используется при каждом возобновлении.",
     },
       model: {
         title: "МОДЕЛЬ",
@@ -11531,6 +11574,8 @@ settingsSession: {
       fxSubtitleExperimental: "FX CLI (экспериментально)",
       droidSubtitleExperimental: "Factory Droid CLI (экспериментально)",
       codebuddySubtitleExperimental: "CodeBuddy Code CLI (экспериментально)",
+      ompSubtitleExperimental: "Oh My Pi CLI (экспериментально)",
+      hermesSubtitleExperimental: "Hermes Agent CLI (экспериментально)",
       customAcpSubtitleExperimental: "Пользовательский ACP CLI (экспериментально)",
       grokSubtitleExperimental: "Grok Build CLI (экспериментально)",
       piSubtitleExperimental: "Pi CLI (экспериментально)",

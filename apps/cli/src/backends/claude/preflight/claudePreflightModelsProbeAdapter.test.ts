@@ -148,6 +148,7 @@ async function runProbe() {
     availableModels: z.array(z.record(z.string(), z.unknown())),
     source: z.enum(['dynamic', 'static']),
     refreshError: z.boolean().optional(),
+    refreshErrorReason: z.string().optional(),
   }).parse(raw);
 }
 
@@ -276,7 +277,7 @@ describe('claudePreflightModelsProbeAdapter', () => {
 
     const raw = await runProbe();
 
-    expect(raw).toMatchObject({ source: 'static', refreshError: true });
+    expect(raw).toMatchObject({ source: 'static', refreshError: true, refreshErrorReason: 'not_signed_in' });
     expect(fetchAnthropicModelsMock).not.toHaveBeenCalled();
   });
 
