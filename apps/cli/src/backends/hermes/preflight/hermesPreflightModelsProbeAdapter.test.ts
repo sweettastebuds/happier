@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { logger } from '@/ui/logger';
 
 import { createFakeAttachRunner, startFakeHermesGateway, type FakeHermesGateway } from '../gateway/fakeHermesGateway.testkit';
 import { createHermesPreflightModelsProbeAdapter } from './hermesPreflightModelsProbeAdapter';
@@ -39,6 +41,21 @@ describe('hermesPreflightModelsProbeAdapter', () => {
     expect(methods).toContain('model.options');
     expect(methods).not.toContain('session.create');
     expect(gateway.requests.at(-1)!.params).not.toHaveProperty('session_id');
+  });
+
+  it('logs the model count and the picker flow once discovery succeeds', async () => {
+    const infoFile = vi.spyOn(logger, 'infoFile').mockImplementation(() => undefined);
+    try {
+      const { probe } = await setup(() => ({ providers: [CUSTOM_ROW], model: 'qwen4-35b-a3b', provider: 'custom:llama-swap' }));
+      await probe();
+
+      const discovered = infoFile.mock.calls.filter(([message]) => /model discovery/i.test(String(message)));
+      expect(discovered).toHaveLength(1);
+      expect(discovered[0]![1]).toEqual({ flow: 'picker', modelCount: 2, durationMs: expect.any(Number) });
+      expect(infoFile.mock.calls.filter(([, fields]) => (fields as { flow?: string }).flow === 'picker')).toHaveLength(2);
+    } finally {
+      infoFile.mockRestore();
+    }
   });
 
   it('reports failure (null) when no gateway is running or the result is not a model inventory', async () => {

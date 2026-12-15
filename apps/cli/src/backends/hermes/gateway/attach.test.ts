@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { logger } from '@/ui/logger';
+
 import {
   HERMES_START_TIMEOUT_SECONDS,
   attachHermesGateway,
@@ -81,7 +83,7 @@ describe('buildHermesAttachArgs', () => {
 describe('attachHermesGateway', () => {
   it('parses the attach verdict into a connection target and endpoint identity', async () => {
     const { run, calls } = fakeRunner({ exitCode: 0, stdout: `${attachPayload()}\n`, stderr: '' });
-    const attachment = await attachHermesGateway({ launch, profile: 'work', env: { PATH: '/bin' }, run });
+    const attachment = await attachHermesGateway({ flow: 'session', launch, profile: 'work', env: { PATH: '/bin' }, run });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.command).toBe('hermes');
@@ -100,15 +102,32 @@ describe('attachHermesGateway', () => {
     });
   });
 
+  it('logs one default-level line per successful attach: flow, profile, duration and instance, never the ticket, url or home path', async () => {
+    const infoFile = vi.spyOn(logger, 'infoFile').mockImplementation(() => undefined);
+    try {
+      const { run } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
+      await attachHermesGateway({ flow: 'picker', launch, profile: 'work', env: {}, run });
+
+      expect(infoFile).toHaveBeenCalledTimes(1);
+      const [message, fields] = infoFile.mock.calls[0]!;
+      expect(message).toMatch(/hermes.*gateway attach/i);
+      expect(fields).toEqual({ flow: 'picker', profile: 'work', durationMs: expect.any(Number), instanceId: 'inst-1' });
+      const rendered = JSON.stringify(infoFile.mock.calls);
+      for (const secret of ['ticket', '127.0.0.1', '/home/u']) expect(rendered).not.toContain(secret);
+    } finally {
+      infoFile.mockRestore();
+    }
+  });
+
   it('flags code drift when the gateway outlived a Hermes update', async () => {
     const { run } = fakeRunner({ exitCode: 0, stdout: attachPayload({ client_code_sha: 'new999' }), stderr: '' });
-    const attachment = await attachHermesGateway({ launch, env: {}, run });
+    const attachment = await attachHermesGateway({ flow: 'session', launch, env: {}, run });
     expect(attachment.codeDrift).toBe(true);
   });
 
   it('does not report drift when either side has no code identity', async () => {
     const { run } = fakeRunner({ exitCode: 0, stdout: attachPayload({ client_code_sha: null }), stderr: '' });
-    expect((await attachHermesGateway({ launch, env: {}, run })).codeDrift).toBe(false);
+    expect((await attachHermesGateway({ flow: 'session', launch, env: {}, run })).codeDrift).toBe(false);
   });
 
   it.each([
@@ -121,7 +140,7 @@ describe('attachHermesGateway', () => {
   ] as const)('maps exit code %i to a user-facing %s error', async (exitCode, kind, message) => {
     const failure = JSON.stringify({ state: 'absent', reason_code: 'x', endpoint: null, message: 'gateway absent: x' });
     const { run } = fakeRunner({ exitCode, stdout: failure, stderr: 'gateway absent: x' });
-    const error = await attachHermesGateway({ launch, profile: 'work', env: {}, run }).catch((e: unknown) => e);
+    const error = await attachHermesGateway({ flow: 'session', launch, profile: 'work', env: {}, run }).catch((e: unknown) => e);
     expect(isHermesGatewayUnavailableError(error)).toBe(true);
     expect(error).toMatchObject({ kind, exitCode });
     expect((error as Error).message).toMatch(message);
@@ -129,7 +148,7 @@ describe('attachHermesGateway', () => {
 
   it('says Happier asked Hermes to start the gateway, names the profile and points at Hermes diagnostics', async () => {
     const { run } = fakeRunner({ exitCode: 5, stdout: JSON.stringify({ state: 'absent', reason_code: 'deadline', message: 'gateway absent: deadline' }), stderr: '' });
-    const error = (await attachHermesGateway({ launch, profile: 'work', env: {}, run }).catch((e: unknown) => e)) as Error;
+    const error = (await attachHermesGateway({ flow: 'session', launch, profile: 'work', env: {}, run }).catch((e: unknown) => e)) as Error;
     expect(error.message).toContain('"work"');
     expect(error.message).toMatch(/asked Hermes to start the gateway/i);
     expect(error.message).toContain('gateway absent: deadline');
@@ -139,7 +158,7 @@ describe('attachHermesGateway', () => {
 
   it('gives a session Hermes\' own 60s start default and a runner budget that outlasts it by the command allowance', async () => {
     const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
-    await attachHermesGateway({ launch, env: {}, run });
+    await attachHermesGateway({ flow: 'session', launch, env: {}, run });
     expect(HERMES_START_TIMEOUT_SECONDS).toBe(60);
     expect(calls[0]!.args.slice(-2)).toEqual(['--timeout', '60']);
     expect(calls[0]!.timeoutMs).toBe(60_000 + HERMES_COMMAND_TIMEOUT_MS);
@@ -149,7 +168,7 @@ describe('attachHermesGateway', () => {
     const seen: Array<{ timeout: number; kill: number | undefined }> = [];
     for (const budgetMs of [30_000, 10_000, 5_000, 1]) {
       const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
-      await attachHermesGateway({ launch, env: {}, run, budgetMs });
+      await attachHermesGateway({ flow: 'session', launch, env: {}, run, budgetMs });
       seen.push({ timeout: Number(calls[0]!.args.at(-1)), kill: calls[0]!.timeoutMs });
     }
     expect(seen).toEqual([
@@ -163,7 +182,7 @@ describe('attachHermesGateway', () => {
   it('keeps Happier-scoped variables out of the env of the gateway Hermes may start, without mutating the caller\'s env', async () => {
     const env = { HAPPIER_SERVER_URL: 'u', HAPPY_SESSION: 's', happier_lower: 'l', PATH: '/bin', HERMES_HOME: '/h' };
     const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
-    await attachHermesGateway({ launch, env, run });
+    await attachHermesGateway({ flow: 'session', launch, env, run });
     expect(calls[0]!.env).toEqual({ PATH: '/bin', HERMES_HOME: '/h' });
     expect(env).toEqual({ HAPPIER_SERVER_URL: 'u', HAPPY_SESSION: 's', happier_lower: 'l', PATH: '/bin', HERMES_HOME: '/h' });
   });
@@ -171,7 +190,7 @@ describe('attachHermesGateway', () => {
   it('rejects unparseable or ticketless success output instead of guessing', async () => {
     for (const stdout of ['not json', '[]', attachPayload({ ticket: undefined }), attachPayload({ url: undefined })]) {
       const { run } = fakeRunner({ exitCode: 0, stdout, stderr: '' });
-      const error = await attachHermesGateway({ launch, env: {}, run }).catch((e: unknown) => e);
+      const error = await attachHermesGateway({ flow: 'session', launch, env: {}, run }).catch((e: unknown) => e);
       expect(error).toMatchObject({ kind: 'malformed_output' });
     }
   });
@@ -179,14 +198,14 @@ describe('attachHermesGateway', () => {
   it('reports a missing hermes executable as a launch failure', async () => {
     const enoent = Object.assign(new Error('spawn hermes ENOENT'), { code: 'ENOENT' });
     const { run } = fakeRunner(enoent);
-    const error = await attachHermesGateway({ launch, env: {}, run }).catch((e: unknown) => e);
+    const error = await attachHermesGateway({ flow: 'session', launch, env: {}, run }).catch((e: unknown) => e);
     expect(error).toMatchObject({ kind: 'launch_failed' });
     expect((error as Error).message).toMatch(/Hermes CLI/);
   });
 
   it('never leaks the single-use ticket into error messages', async () => {
     const { run } = fakeRunner({ exitCode: 0, stdout: attachPayload({ url: undefined }), stderr: '' });
-    const error = (await attachHermesGateway({ launch, env: {}, run }).catch((e: unknown) => e)) as Error;
+    const error = (await attachHermesGateway({ flow: 'session', launch, env: {}, run }).catch((e: unknown) => e)) as Error;
     expect(error.message).not.toContain('t-1');
   });
 });

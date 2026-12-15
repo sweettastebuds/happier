@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import type { AcpPermissionHandler } from '@/agent/acp/AcpBackend';
+import type { AcpPermissionHandler, AcpPromptSubmissionEvidence } from '@/agent/acp/AcpBackend';
 import { abortPendingAcpPermissionRequests } from '@/agent/acp/backend/permissions/acpPermissionFinalization';
 import type { AcpTurnOutcome } from '@/agent/acp/backend/turn/_types';
 import type {
@@ -238,6 +238,7 @@ export class HermesGatewayBackend implements AgentBackend {
       ? this.options.resolveLaunch()
       : requireProviderCliLaunchSpec('hermes', { processEnv: this.processEnv });
     const attachment = await attachHermesGateway({
+      flow: 'session',
       launch,
       profile: this.options.profile?.name ?? null,
       env: this.processEnv,
@@ -369,6 +370,16 @@ export class HermesGatewayBackend implements AgentBackend {
       if (createdTurn && this.turn === turn) this.turn = null;
       throw error;
     }
+  }
+
+  /**
+   * Hermes receipts a submission before the turn runs, which is the moment the input is accepted.
+   * Returning evidence lets the ACP runtime confirm the Pending user message then, instead of after
+   * the whole turn, so the user message commits ahead of the reply it triggered.
+   */
+  async sendPromptWithEvidence(sessionId: SessionId, prompt: string): Promise<AcpPromptSubmissionEvidence> {
+    await this.sendPrompt(sessionId, prompt);
+    return { kind: 'accepted_without_exact_final_response' };
   }
 
   async sendSteerPrompt(sessionId: SessionId, prompt: string): Promise<void> {

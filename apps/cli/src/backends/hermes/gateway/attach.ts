@@ -8,6 +8,8 @@
  *
  * Contract source: Hermes `hermes_cli/gateway_runtime_cli.py` (6b21d0564de0).
  */
+import { logger } from '@/ui/logger';
+
 import { HERMES_COMMAND_TIMEOUT_MS } from './runHermesCommand';
 
 export type HermesCommandInvocation = Readonly<{
@@ -189,7 +191,11 @@ function withoutHappierEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !/^(happier|happy)_/i.test(key)));
 }
 
+/** Which Happier flow asked: the new-session model picker, or a running session (re)connecting. */
+export type HermesAttachFlow = 'picker' | 'session';
+
 export async function attachHermesGateway(params: Readonly<{
+  flow: HermesAttachFlow;
   launch: Readonly<{ command: string; args: readonly string[] }>;
   /** Hermes profile name for `-p`; omitted means Hermes' active profile. */
   profile?: string | null;
@@ -201,6 +207,7 @@ export async function attachHermesGateway(params: Readonly<{
 }>): Promise<HermesGatewayAttachment> {
   const { startTimeoutSeconds, killBudgetMs } = resolveHermesAttachBudget(params.budgetMs);
   const args = [...params.launch.args, ...buildHermesAttachArgs(params.profile, startTimeoutSeconds)];
+  const startedAt = Date.now();
 
   let result: HermesCommandResult;
   try {
@@ -217,5 +224,13 @@ export async function attachHermesGateway(params: Readonly<{
   if (!attachment) {
     throw new HermesGatewayUnavailableError('malformed_output', 'The Hermes CLI returned an unrecognized "gateway attach --json" result. Update Hermes and try again.');
   }
+  // Hermes' verdict does not say whether this call started the gateway or found it running, so the line
+  // reports only the attach and its duration. Never log the ticket, url, profile home or provider urls.
+  logger.infoFile('[hermes] gateway attach succeeded', {
+    flow: params.flow,
+    profile: params.profile ?? 'active',
+    durationMs: Date.now() - startedAt,
+    instanceId: attachment.instanceId,
+  });
   return attachment;
 }

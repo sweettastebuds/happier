@@ -28,12 +28,14 @@ type HermesPreflightBoundary = Readonly<{
 export function createHermesPreflightModelsProbeAdapter(boundary: HermesPreflightBoundary = {}): PreflightSessionControlsProbeAdapter {
   const probeModelsRaw = async (params: PreflightSessionControlsProbeParams): Promise<unknown | null> => {
     const processEnv = params.processEnv ?? process.env;
-    const deadlineAt = params.deadlineAt ?? Date.now() + params.timeoutMs;
+    const startedAt = Date.now();
+    const deadlineAt = params.deadlineAt ?? startedAt + params.timeoutMs;
     try {
       const launch = boundary.resolveLaunch?.(processEnv) ?? requireProviderCliLaunchSpec('hermes', { processEnv });
       const profile = resolveHermesProfileBinding({ metadata: null, env: processEnv });
       const client = await connectHermesGatewayClient({
         attach: () => attachHermesGateway({
+          flow: 'picker',
           launch,
           profile: profile.name,
           env: processEnv,
@@ -47,7 +49,9 @@ export function createHermesPreflightModelsProbeAdapter(boundary: HermesPrefligh
       params.onNativeCleanup?.(() => client.close());
       try {
         const result = await client.request('model.options', {}, { timeoutMs: Math.max(1, deadlineAt - Date.now()), signal: params.signal });
-        return readHermesModelCatalog(result).models;
+        const { models } = readHermesModelCatalog(result);
+        logger.infoFile('[hermes] model discovery succeeded', { flow: 'picker', modelCount: models.length, durationMs: Date.now() - startedAt });
+        return models;
       } finally {
         await client.close().catch(() => undefined);
       }

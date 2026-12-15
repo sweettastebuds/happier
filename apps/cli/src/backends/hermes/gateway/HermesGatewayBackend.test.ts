@@ -241,6 +241,20 @@ describe('HermesGatewayBackend', () => {
       ]);
     });
 
+    it('publishes prompt acceptance when Hermes receipts the submission, not when the turn ends', async () => {
+      const { backend, gateway } = await setup();
+      await backend.startSession();
+
+      // The runtime confirms the Pending user message from this evidence; waiting for the turn
+      // to finish would commit the user message after the reply it triggered.
+      await expect(backend.sendPromptWithEvidence(SESSION, 'hello')).resolves.toEqual({
+        kind: 'accepted_without_exact_final_response',
+      });
+      const completion = backend.waitForResponseComplete!();
+      gateway.emit('message.complete', SESSION, { text: 'Hi', status: 'complete' });
+      await expect(completion).resolves.toEqual({ kind: 'completed', stopReason: 'end_turn' });
+    });
+
     it('reports a failed turn through the turn outcome', async () => {
       const { backend, gateway } = await setup();
       await backend.startSession();
