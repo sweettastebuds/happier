@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  HERMES_START_TIMEOUT_SECONDS,
   attachHermesGateway,
   buildHermesAttachArgs,
   isHermesGatewayUnavailableError,
@@ -8,7 +9,7 @@ import {
   type HermesCommandResult,
   type HermesCommandRunner,
 } from './attach';
-import { runHermesCommand } from './runHermesCommand';
+import { HERMES_COMMAND_TIMEOUT_MS, runHermesCommand } from './runHermesCommand';
 
 // Fixture provenance: the verdict shape is `hermes_cli/gateway_runtime_cli.py::cmd_gateway_attach`
 // (Hermes 6b21d0564de0). No live capture exists (third-party binary execution was denied in the
@@ -50,30 +51,29 @@ function fakeRunner(result: HermesCommandResult | Error) {
 const launch = { command: 'hermes', args: [] as string[] };
 
 describe('buildHermesAttachArgs', () => {
-  it('only discovers an already-running gateway: never start, recover or run one', () => {
+  it('asks Hermes to start a missing gateway within a deadline, never to recover, run or stop one', () => {
     for (const profile of [undefined, null, 'work']) {
-      const args = buildHermesAttachArgs(profile);
-      expect(args).not.toContain('--start');
-      expect(args).not.toContain('--recover');
-      expect(args).not.toContain('run');
-      expect(args.slice(-3)).toEqual(['gateway', 'attach', '--json']);
+      const args = buildHermesAttachArgs(profile, 22);
+      expect(args).toContain('--start');
+      expect(args.slice(args.indexOf('--timeout'))).toEqual(['--timeout', '22']);
+      for (const forbidden of ['--recover', 'run', 'stop', 'restart']) expect(args).not.toContain(forbidden);
     }
   });
 
   it('selects a profile with -p before the subcommand and omits it for the active profile', () => {
-    expect(buildHermesAttachArgs('work')).toEqual(['-p', 'work', 'gateway', 'attach', '--json']);
-    expect(buildHermesAttachArgs(null)).toEqual(['gateway', 'attach', '--json']);
+    expect(buildHermesAttachArgs('work', 60)).toEqual(['-p', 'work', 'gateway', 'attach', '--json', '--start', '--timeout', '60']);
+    expect(buildHermesAttachArgs(null, 60)).toEqual(['gateway', 'attach', '--json', '--start', '--timeout', '60']);
   });
 
   it('accepts exactly the profile ids Hermes itself accepts', () => {
     for (const good of ['default', 'work-2', 'a_b', '0x', 'a'.repeat(64)]) {
-      expect(() => buildHermesAttachArgs(good)).not.toThrow();
+      expect(() => buildHermesAttachArgs(good, 60)).not.toThrow();
     }
   });
 
   it('rejects profile names that could be read as flags or paths', () => {
     for (const bad of ['--start', '-x', 'a b', '../x', '', 'Work', 'a.b', '_x', 'a'.repeat(65)]) {
-      expect(() => buildHermesAttachArgs(bad)).toThrow(/Hermes profile name/);
+      expect(() => buildHermesAttachArgs(bad, 60)).toThrow(/Hermes profile name/);
     }
   });
 });
@@ -85,7 +85,7 @@ describe('attachHermesGateway', () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]!.command).toBe('hermes');
-    expect(calls[0]!.args).toEqual(['-p', 'work', 'gateway', 'attach', '--json']);
+    expect(calls[0]!.args).toEqual(['-p', 'work', 'gateway', 'attach', '--json', '--start', '--timeout', '60']);
     expect(attachment).toMatchObject({
       url: 'ws://127.0.0.1:9119/api/ws',
       ticket: 't-1',
@@ -115,7 +115,7 @@ describe('attachHermesGateway', () => {
     [2, 'invalid_invocation', /rejected/i],
     [3, 'incompatible', /update Hermes/i],
     [4, 'profile_mismatch', /profile/i],
-    [5, 'gateway_not_running', /start your Hermes gateway/i],
+    [5, 'gateway_not_running', /asked Hermes to start the gateway/i],
     [6, 'draining', /restarting|updating/i],
     [7, 'inaccessible', /not accessible/i],
   ] as const)('maps exit code %i to a user-facing %s error', async (exitCode, kind, message) => {
@@ -127,11 +127,45 @@ describe('attachHermesGateway', () => {
     expect((error as Error).message).toMatch(message);
   });
 
-  it('names the profile and tells the user to start the gateway themselves when none is running', async () => {
-    const { run } = fakeRunner({ exitCode: 5, stdout: '', stderr: '' });
+  it('says Happier asked Hermes to start the gateway, names the profile and points at Hermes diagnostics', async () => {
+    const { run } = fakeRunner({ exitCode: 5, stdout: JSON.stringify({ state: 'absent', reason_code: 'deadline', message: 'gateway absent: deadline' }), stderr: '' });
     const error = (await attachHermesGateway({ launch, profile: 'work', env: {}, run }).catch((e: unknown) => e)) as Error;
-    expect(error.message).toContain('work');
-    expect(error.message).toMatch(/Happier never starts/i);
+    expect(error.message).toContain('"work"');
+    expect(error.message).toMatch(/asked Hermes to start the gateway/i);
+    expect(error.message).toContain('gateway absent: deadline');
+    expect(error.message).toContain('hermes gateway run');
+    expect(error.message).not.toMatch(/never starts/i);
+  });
+
+  it('gives a session Hermes\' own 60s start default and a runner budget that outlasts it by the command allowance', async () => {
+    const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
+    await attachHermesGateway({ launch, env: {}, run });
+    expect(HERMES_START_TIMEOUT_SECONDS).toBe(60);
+    expect(calls[0]!.args.slice(-2)).toEqual(['--timeout', '60']);
+    expect(calls[0]!.timeoutMs).toBe(60_000 + HERMES_COMMAND_TIMEOUT_MS);
+  });
+
+  it('fits a bounded attach inside its budget: Hermes gets the budget minus the command allowance, always > 0', async () => {
+    const seen: Array<{ timeout: number; kill: number | undefined }> = [];
+    for (const budgetMs of [30_000, 10_000, 5_000, 1]) {
+      const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
+      await attachHermesGateway({ launch, env: {}, run, budgetMs });
+      seen.push({ timeout: Number(calls[0]!.args.at(-1)), kill: calls[0]!.timeoutMs });
+    }
+    expect(seen).toEqual([
+      { timeout: 22, kill: 30_000 },
+      { timeout: 5, kill: 10_000 },
+      { timeout: 2.5, kill: 5_000 },
+      { timeout: 0.0005, kill: 1 },
+    ]);
+  });
+
+  it('keeps Happier-scoped variables out of the env of the gateway Hermes may start, without mutating the caller\'s env', async () => {
+    const env = { HAPPIER_SERVER_URL: 'u', HAPPY_SESSION: 's', happier_lower: 'l', PATH: '/bin', HERMES_HOME: '/h' };
+    const { run, calls } = fakeRunner({ exitCode: 0, stdout: attachPayload(), stderr: '' });
+    await attachHermesGateway({ launch, env, run });
+    expect(calls[0]!.env).toEqual({ PATH: '/bin', HERMES_HOME: '/h' });
+    expect(env).toEqual({ HAPPIER_SERVER_URL: 'u', HAPPY_SESSION: 's', happier_lower: 'l', PATH: '/bin', HERMES_HOME: '/h' });
   });
 
   it('rejects unparseable or ticketless success output instead of guessing', async () => {

@@ -30,8 +30,8 @@ Treat the first live session as the point where reconstructed assumptions get fa
    - `apps/cli/src/backends/hermes/gateway/{attach,HermesGatewayClient,HermesGatewayBackend,eventMapping}.ts`.
 3. Hermes profile is chosen at session start, persisted, reused on resume; no in-session switching.
    - `apps/cli/src/backends/hermes/gateway/hermesProfile.ts`, `apps/ui/sources/agents/providers/hermes/{profile,uiBehavior,HermesProfileChip}.ts(x)`.
-4. Happier only attaches to a Hermes gateway the user already runs. It never starts, restarts or stops one (no `--start`/`--recover`/`gateway run`; a test asserts the args).
-   - `apps/cli/src/backends/hermes/gateway/attach.ts`, `attach.test.ts`.
+4. SUPERSEDED by owner approval on 2026-12-15 (was: Happier only attaches to a gateway the user already runs). Now: when Happier needs a gateway and none is running, it asks Hermes to start one via `hermes [-p X] gateway attach --json --start --timeout <s>`, for both the model picker and sessions (new, resumed, reconnect). It still never uses `--recover`, `gateway run`, `gateway stop` or restart; a test asserts the args. Sessions use Hermes' 60 s default start deadline; the picker passes its remaining probe budget minus the 8 s command allowance (half the budget when smaller). The runner kill budget is Hermes' deadline plus 8 s for sessions and the whole remaining budget for the picker.
+   - `apps/cli/src/backends/hermes/gateway/attach.ts`, `attach.test.ts`. Live verification of the start path is still pending.
 5. OMP approvals arrive as `select` frames whose last option is `Deny` (no bridge extension). Mode mapping: default -> `always-ask`, safe-yolo -> `write`, yolo -> `yolo`.
    - `apps/cli/src/backends/pi/rpc/piExtensionUiRequest.ts` (`parsePiToolApprovalSelect`, `buildPiToolApprovalResponse`), `apps/cli/src/backends/pi/acp/backend.ts` (`buildOmpApprovalModeForPermissionMode`).
    - Also: read-only, plan and unknown modes map to `always-ask`; acceptEdits -> `write`; bypassPermissions -> `yolo`. A mode change restarts the child.
@@ -108,10 +108,10 @@ hermes --version                         # source read was 0.19.0
 hermes setup                             # or configure a model provider key per its docs
 hermes profile list                      # note the exact output; the UI parses this table
 hermes profile create second             # a second profile "B" (check `hermes profile --help` if flags differ)
-hermes gateway --help                    # find how YOU start a gateway; Happier never does
+hermes gateway --help                    # Happier asks Hermes to start a gateway on demand (attach --start); this lists the manual commands
 ```
 
-Start your own Hermes gateway for the profile under test (command per Hermes docs), in a separate terminal you control. To test the "no gateway" case, run Happier first with it stopped.
+For the gateway-running scenarios you may start your own gateway for the profile under test (command per Hermes docs). For the "no gateway" case, stop it and let Happier ask Hermes to start one (scenario 5.3.1).
 
 Run Happier from this checkout (per `CONTRIBUTING.md`, repo-local mode, wrapper in `apps/stack`):
 
@@ -144,7 +144,7 @@ For each, note actual frames from the daemon/session logs.
 
 ### 5.3 Hermes scenarios
 
-1. No gateway running: start a Hermes session. Expect a clear user-facing error from the `gateway attach` exit code (2..7 mapped in `attach.ts`), no gateway started by Happier (check process list).
+1. No gateway running: start a Hermes session and open the model picker. Expect Happier to run `hermes [-p X] gateway attach --json --start --timeout 60` (picker: a shorter `--timeout` inside its budget), Hermes to start a detached gateway (log: `<HERMES_HOME>/logs/gateway-stdio.log`), and the session to start and the model list to populate. Also check that the gateway survives the end of the Happier session, and that a start that cannot finish in time gives the exit-5 message ("Happier asked Hermes to start the gateway ... not ready in time"). NOT YET VERIFIED LIVE.
 2. Gateway running: session starts, streaming text and reasoning appear, tool activity shown, usage updates.
 3. Approval: trigger a tool needing approval; expect once / session / deny choices only from those Hermes offers; the tool proceeds or is refused accordingly. Check an undeliverable answer is shown (stop the gateway between prompt and answer).
 4. Clarify: trigger a clarifying question (single and multi-select); answer reaches Hermes (multi = JSON array string).
@@ -254,3 +254,13 @@ Diagnose in this order:
 4. Hermes side: `~/.hermes/logs/` if step 3 errors.
 
 Fix at the owner (`modelCatalog.ts` / the preflight adapter), RED→GREEN with a fixture built from the real `model.options` reply (redact URLs and keys), then live-check the picker. Optional follow-up: the picker's generic "An unknown error occurred" comes from a boolean `refreshError`; carrying the real reason would touch probe, protocol, cache and UI types.
+
+### 9.1 Diagnosis (2026-12-15)
+
+Not a mapper bug. The devbox container used for the live run had its own Hermes home and no running gateway, so `hermes gateway attach --json` exited 5, the probe returned null, and `model.options` was never sent; the picker's generic error and the current-model-only list follow from that. Happier then only attached and never started a gateway (decision 4), which is why this was reversed (see decision 4).
+
+The mapper was checked against a real reply: a `model.options` answer captured from the host's Hermes v1.0.0 gateway (12 providers, 318 models, one user-defined `forge` provider) maps to all 318 models. It is now the regression fixture `apps/cli/src/backends/hermes/gateway/__fixtures__/model-options.hermes-1.0.0.json` (provider URL host and a usage-account fingerprint redacted, and the user-defined provider reduced to four generic model names, so the fixture has 314 models), asserted in `preflight/hermesPreflightModelsProbeAdapter.test.ts`. That test passes without any fix; it is not RED evidence. Briefly inverting the `authenticated` filter in `modelCatalog.ts` makes it fail, so it can fail.
+
+Live verification of the new `--start` path (model picker and sessions, on a machine with no running gateway) is still pending.
+
+Env note: the gateway Hermes starts inherits the env of the attach command, and Hermes strips only its own variables, so `attachHermesGateway` (`attach.ts`, the single owner) now removes every `HAPPIER_*`/`HAPPY_*` key (case-insensitive) from the env it hands the runner, without mutating the caller's object; the launch command is resolved beforehand, so `hermes` needs none of them at run time. Teardown: Happier only closes its WebSocket and SIGTERMs the direct `hermes attach` child; Hermes spawns the gateway in its own session (`start_new_session=True`), so a Happier session ending does not kill it. Unverified: a gateway started while Happier's daemon runs under systemd may be stopped together with that unit (cgroup), unless Hermes's own service is installed (`hermes gateway install`).

@@ -124,20 +124,20 @@ describe('HermesGatewayBackend', () => {
   const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 
   describe('connecting', () => {
-    it('attaches to the running gateway of the requested profile and never starts one', async () => {
+    it('attaches to the requested profile, asking Hermes to start its gateway when none runs', async () => {
       const { backend, attach } = await setup({ backend: { profile: { name: 'work', expectedProfileId: null } } });
       await backend.startSession();
       expect(attach.calls).toHaveLength(1);
-      expect(attach.calls[0]!.args).toEqual(['-p', 'work', 'gateway', 'attach', '--json']);
+      expect(attach.calls[0]!.args).toEqual(['-p', 'work', 'gateway', 'attach', '--json', '--start', '--timeout', '60']);
     });
 
     it('uses the active Hermes profile when none is requested', async () => {
       const { backend, attach } = await setup();
       await backend.startSession();
-      expect(attach.calls[0]!.args).toEqual(['gateway', 'attach', '--json']);
+      expect(attach.calls[0]!.args).toEqual(['gateway', 'attach', '--json', '--start', '--timeout', '60']);
     });
 
-    it('turns a non-zero attach exit into the user-facing "start your gateway" error', async () => {
+    it('turns a non-zero attach exit into the user-facing "gateway did not start" error', async () => {
       const { backend } = await setup({ attachOptions: { failWith: { exitCode: 5 } } });
       await expect(backend.startSession()).rejects.toMatchObject({ kind: 'gateway_not_running' });
     });

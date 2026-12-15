@@ -612,15 +612,15 @@ export const PROVIDER_CLI_RUNTIME_SPECS: Readonly<Record<AgentId, ProviderCliRun
     // The vendor installer (pinned uv + Python, digest-verified git checkout under
     // ~/.hermes/hermes-agent, PATH shim in ~/.local/bin) is self-contained, so Happier can run it
     // with consent. Only its non-interactive form is ever run: `--non-interactive` /
-    // `-NonInteractive` skips the setup and gateway stages, which is also how Happier keeps its
-    // promise never to install, start or restart a Hermes gateway.
+    // `-NonInteractive` skips the setup and gateway stages: the installer never starts a gateway
+    // (Happier asks Hermes to start one later, via `gateway attach --start`, when a session needs it).
     // `--skip-browser --skip-computer-use` (`-SkipBrowser -SkipComputerUse`) leave out the optional
     // Chromium and cua-driver downloads (~230 MB): they are agent tools Happier does not use and the
     // gateway never needs, and with them the install overran the 180 s vendor-recipe budget. The
     // user can opt back in with `hermes pm install chromium` / `hermes pm install cua-driver`.
     // `hermes update` is deliberately not offered as a Happier update: the vendor updater also
     // restarts the running Hermes gateway fleet, which Happier must never do. The user updates
-    // Hermes themselves and Happier keeps attaching to their gateway.
+    // Hermes themselves and Happier keeps attaching to whichever gateway runs.
     managedInstall: null,
     manualInstallKind: 'vendor_recipe',
     manualInstallRecipes: {

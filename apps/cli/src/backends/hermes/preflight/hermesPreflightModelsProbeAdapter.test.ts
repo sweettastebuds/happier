@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFakeAttachRunner, startFakeHermesGateway, type FakeHermesGateway } from '../gateway/fakeHermesGateway.testkit';
@@ -19,8 +20,8 @@ describe('hermesPreflightModelsProbeAdapter', () => {
       runCommand: runner.run,
       resolveLaunch: () => ({ command: 'hermes', args: [] }),
     });
-    const probe = () => adapter.probeModelsRaw!({ cwd: '/work', timeoutMs: 2000, processEnv: {} });
-    return { gateway, probe };
+    const probe = (timeoutMs = 2000) => adapter.probeModelsRaw!({ cwd: '/work', timeoutMs, processEnv: {} });
+    return { gateway, probe, runner };
   }
 
   it('lists a custom OpenAI-compatible provider read-only, without creating a Hermes session', async () => {
@@ -45,5 +46,39 @@ describe('hermesPreflightModelsProbeAdapter', () => {
     await expect(down.probe()).resolves.toBeNull();
     const garbled = await setup(() => ({ nope: true }));
     await expect(garbled.probe()).resolves.toBeNull();
+  });
+
+  it('asks Hermes to start a missing gateway with a start deadline and kill budget inside the probe budget', async () => {
+    const { probe, runner } = await setup(() => ({ providers: [] }));
+    await probe(30_000);
+    const call = runner.calls[0]!;
+    expect(call.args).toEqual(expect.arrayContaining(['--start', '--timeout']));
+    const startSeconds = Number(call.args[call.args.indexOf('--timeout') + 1]);
+    expect(startSeconds).toBeGreaterThan(0);
+    expect(call.timeoutMs!).toBeLessThanOrEqual(30_000);
+    expect(startSeconds * 1000).toBeLessThan(call.timeoutMs!);
+  });
+
+  // Regression, not RED evidence: the mapper was never broken, so this passes without any fix.
+  // Fixture provenance (gateway/__fixtures__/model-options.hermes-1.0.0.json): the JSON-RPC reply to
+  // `model.options` captured from a live local Hermes v1.0.0 (2e0157dd9307) gateway with 12 providers.
+  // Redacted: the user-defined provider's `api_url` host, and the `usage.accounts[0]` credential fingerprint
+  // id and label of the gemini row. The user-defined row (and the current `model`) is reduced to four generic
+  // model names, so the fixture has 314 models. Field names, types and the other rows are as captured.
+  it('lists every model of a real Hermes v1.0.0 model.options reply, including the user-defined provider', async () => {
+    const reply = JSON.parse(readFileSync(new URL('../gateway/__fixtures__/model-options.hermes-1.0.0.json', import.meta.url), 'utf8')) as {
+      result: { providers: Array<{ slug: string; models: string[]; is_user_defined: boolean }> };
+    };
+    const { probe } = await setup(() => reply.result);
+    const models = (await probe()) as Array<{ id: string; description: string }>;
+
+    const rowModels = reply.result.providers.reduce((n, p) => n + p.models.length, 0);
+    expect(reply.result.providers).toHaveLength(12);
+    expect(rowModels).toBe(314);
+    expect(models).toHaveLength(314);
+    expect(new Set(models.map((m) => m.id)).size).toBe(314);
+    const forge = reply.result.providers.find((p) => p.slug === 'forge')!;
+    expect(forge.is_user_defined).toBe(true);
+    expect(models.filter((m) => m.description === 'forge').map((m) => m.id)).toEqual(forge.models.map((m) => `forge:${m}`));
   });
 });

@@ -1,12 +1,14 @@
 /**
- * `hermes [-p <profile>] gateway attach --json`: the only way Happier reaches Hermes.
+ * `hermes [-p <profile>] gateway attach --json --start --timeout <s>`: the only way Happier reaches Hermes.
  *
- * Happier connects to a gateway the user already runs. It never starts, restarts, recovers or
- * stops one, so this module never passes `--start` or `--recover` and never invokes `gateway run`.
+ * Happier attaches to the profile's gateway and, when none is running, asks Hermes to start one
+ * (`--start`; Hermes spawns it detached or uses its installed service, and arbitrates concurrent
+ * starts itself). It never passes `--recover` and never runs, stops or restarts a gateway itself.
  * A ticket is single-use (30 s), so every (re)connect must attach again.
  *
  * Contract source: Hermes `hermes_cli/gateway_runtime_cli.py` (6b21d0564de0).
  */
+import { HERMES_COMMAND_TIMEOUT_MS } from './runHermesCommand';
 
 export type HermesCommandInvocation = Readonly<{
   command: string;
@@ -80,10 +82,29 @@ export function assertValidHermesProfileName(profile: string): void {
   }
 }
 
-export function buildHermesAttachArgs(profile?: string | null): string[] {
-  if (profile === undefined || profile === null) return ['gateway', 'attach', '--json'];
+/** Hermes' own default start deadline for `gateway attach --start` (`--timeout`, seconds). */
+export const HERMES_START_TIMEOUT_SECONDS = 60;
+
+export function buildHermesAttachArgs(profile: string | null | undefined, startTimeoutSeconds: number): string[] {
+  const attach = ['gateway', 'attach', '--json', '--start', '--timeout', String(startTimeoutSeconds)];
+  if (profile === undefined || profile === null) return attach;
   assertValidHermesProfileName(profile);
-  return ['-p', profile, 'gateway', 'attach', '--json'];
+  return ['-p', profile, ...attach];
+}
+
+/**
+ * Hermes' start deadline and the runner's kill budget for one attach. The kill budget always outlasts
+ * the Hermes deadline by the command allowance, so Hermes reports its own verdict. With no `budgetMs`
+ * (a session) Hermes' default applies; with one (the model picker's remaining probe budget) the whole
+ * attach fits inside it, handing Hermes the budget minus the command allowance, or half of it when
+ * the budget is smaller than the allowance.
+ */
+export function resolveHermesAttachBudget(budgetMs?: number): Readonly<{ startTimeoutSeconds: number; killBudgetMs: number }> {
+  if (budgetMs === undefined) {
+    return { startTimeoutSeconds: HERMES_START_TIMEOUT_SECONDS, killBudgetMs: HERMES_START_TIMEOUT_SECONDS * 1000 + HERMES_COMMAND_TIMEOUT_MS };
+  }
+  const killBudgetMs = Math.max(1, Math.floor(budgetMs));
+  return { startTimeoutSeconds: Math.max(killBudgetMs - HERMES_COMMAND_TIMEOUT_MS, killBudgetMs / 2) / 1000, killBudgetMs };
 }
 
 function describeProfile(profile: string | null | undefined): string {
@@ -112,6 +133,8 @@ function failureForExitCode(exitCode: number | null, profile: string | null | un
   const label = describeProfile(profile);
   const detail = asString(verdict?.detail);
   const suffix = detail ? ` (${detail})` : '';
+  const reason = asString(verdict?.message) ?? asString(verdict?.reason_code);
+  const startSuffix = reason ? ` Hermes said: ${reason}.` : '';
   switch (exitCode) {
     case 2:
       return new HermesGatewayUnavailableError('invalid_invocation', `Hermes rejected the gateway attach request for ${label}.`, exitCode);
@@ -120,7 +143,7 @@ function failureForExitCode(exitCode: number | null, profile: string | null | un
     case 4:
       return new HermesGatewayUnavailableError('profile_mismatch', `Hermes refused access to ${label}: the profile does not match the running gateway or you are not authorized for it.${suffix}`, exitCode);
     case 5:
-      return new HermesGatewayUnavailableError('gateway_not_running', `No running Hermes gateway was found for ${label} (it is absent or still starting). Start your Hermes gateway (for example "hermes gateway run"), then try again. Happier never starts it for you.`, exitCode);
+      return new HermesGatewayUnavailableError('gateway_not_running', `Happier asked Hermes to start the gateway for ${label}, but it was not ready in time or failed to start.${startSuffix} Run "hermes gateway run" to see why, or check the gateway log (logs/gateway-stdio.log in the Hermes home), then try again.`, exitCode);
     case 6:
       return new HermesGatewayUnavailableError('draining', `The Hermes gateway for ${label} is restarting or updating. Wait for it to finish, then try again.${suffix}`, exitCode);
     case 7:
@@ -158,6 +181,14 @@ function parseAttachment(verdict: Record<string, unknown>): HermesGatewayAttachm
   };
 }
 
+/**
+ * `--start` makes the attach child the launcher of a long-lived shared gateway that inherits its env, and
+ * a gateway the user starts by hand has no Happier variables. Case-insensitive for Windows env names.
+ */
+function withoutHappierEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !/^(happier|happy)_/i.test(key)));
+}
+
 export async function attachHermesGateway(params: Readonly<{
   launch: Readonly<{ command: string; args: readonly string[] }>;
   /** Hermes profile name for `-p`; omitted means Hermes' active profile. */
@@ -165,12 +196,15 @@ export async function attachHermesGateway(params: Readonly<{
   env: NodeJS.ProcessEnv;
   run: HermesCommandRunner;
   signal?: AbortSignal;
+  /** Total time this attach may take; omitted for a session (Hermes' own start default applies). */
+  budgetMs?: number;
 }>): Promise<HermesGatewayAttachment> {
-  const args = [...params.launch.args, ...buildHermesAttachArgs(params.profile)];
+  const { startTimeoutSeconds, killBudgetMs } = resolveHermesAttachBudget(params.budgetMs);
+  const args = [...params.launch.args, ...buildHermesAttachArgs(params.profile, startTimeoutSeconds)];
 
   let result: HermesCommandResult;
   try {
-    result = await params.run({ command: params.launch.command, args, env: params.env, signal: params.signal });
+    result = await params.run({ command: params.launch.command, args, env: withoutHappierEnv(params.env), signal: params.signal, timeoutMs: killBudgetMs });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new HermesGatewayUnavailableError('launch_failed', `Could not run the Hermes CLI (${reason}). Install Hermes or set HAPPIER_HERMES_PATH.`);

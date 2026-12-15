@@ -1,8 +1,9 @@
 /**
  * Happier `AgentBackend` for Hermes Agent over the canonical `hermes-gateway-v1` WebSocket wire.
  *
- * Happier is a viewer of a gateway the user already runs: it attaches (never starts) per connection,
- * creates or resumes a gateway-owned session, submits prompts as durable admissions and answers
+ * Happier attaches per connection to the profile's Hermes gateway, asking Hermes to start one when none is
+ * running (`gateway attach --start`, see `attach.ts`), creates or resumes a gateway-owned session, submits
+ * prompts as durable admissions and answers
  * approvals/questions through the shared permission flow. Execution lives in Hermes and survives a
  * Happier disconnect; reconnecting is attach + `session.resume`.
  *

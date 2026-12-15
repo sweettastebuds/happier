@@ -1,10 +1,11 @@
 ---
 title: Hermes Agent CLI (experimental)
-description: Drive a Hermes Agent gateway you already run from Happier, with sessions, streaming, approvals, clarifying questions, interrupt, and steering.
+description: Drive a Hermes Agent gateway from Happier, which asks Hermes to start one when none is running, with sessions, streaming, approvals, clarifying questions, interrupt, and steering.
 ---
 
 Hermes Agent by Nous Research runs as a gateway process on your computer.
-Happier connects to that gateway over the same WebSocket protocol Hermes's own
+Happier connects to that gateway (asking Hermes to start it when none is running)
+over the same WebSocket protocol Hermes's own
 terminal UI uses (`hermes-gateway-v1`). It does not use ACP.
 
 This agent is experimental and ships in the next Happier version.
@@ -12,8 +13,8 @@ This agent is experimental and ships in the next Happier version.
 ## Install the Hermes CLI
 
 Happier can run Nous Research's official installer for you on macOS, Linux and
-Windows, or you can install the CLI yourself. What Happier will not do is start
-the gateway — see [the gateway stays yours](#the-gateway-stays-yours).
+Windows, or you can install the CLI yourself. Happier does not start the
+gateway itself; it asks Hermes to — see [the gateway](#the-gateway).
 
 ### Let Happier install it
 
@@ -33,8 +34,9 @@ installer when a `hermes` is already present.
 Happier always runs the installer in its non-interactive form
 (`--non-interactive`, or `-NonInteractive` on Windows). That is deliberate: the
 non-interactive path installs the CLI and stops, skipping the installer's
-first-run setup and gateway stages, because Happier never installs, starts,
-restarts, or stops a Hermes gateway.
+first-run setup and gateway stages, because Happier's installer run never sets up
+or starts a gateway; that happens later, when a session or the model list needs
+one.
 
 It also passes `--skip-browser --skip-computer-use` (`-SkipBrowser
 -SkipComputerUse` on Windows), so the installer leaves out the optional Chromium
@@ -77,26 +79,36 @@ uv tool install hermes-agent
 Happier checks `PATH` first and then looks in those vendor locations, so any of
 these installs is picked up — restart the Happier daemon after installing.
 
-### The gateway stays yours
+### The gateway
 
-<Callout type="warn" title="Installing the CLI does not start a gateway">
-A Hermes session needs a running Hermes gateway on that machine, on the profile
-you choose. Happier only attaches to one that is already up and never starts,
-restarts, or stops it, so start your gateway with Hermes's own commands before
-your first session.
+<Callout type="warn" title="Happier asks Hermes to start a gateway">
+A Hermes session, and the model picker, need a Hermes gateway on that machine,
+on the profile you choose. When none is running, Happier asks Hermes to start
+one; Hermes runs it in the background (or through its installed service) and it
+keeps running after the Happier session ends. It is a full Hermes gateway, so
+its messaging platforms and scheduled jobs run too. Happier never restarts,
+stops, or recovers a gateway. If the Happier daemon runs as a systemd service,
+a gateway it caused to start may be stopped together with that service; run
+`hermes gateway install` so Hermes's own service owns the gateway.
 </Callout>
 
 Happier asks the `hermes` CLI for a one-time connection ticket
-(`hermes -p <profile> gateway attach --json`) every time it connects. If no
-gateway is running, or it is starting, draining, inaccessible, on a different
-profile, or incompatible, Happier tells you so and asks you to start or update
-your Hermes gateway.
+(`hermes -p <profile> gateway attach --json --start --timeout <seconds>`) every
+time it connects. If a gateway is already ready, it just attaches. Sessions let
+Hermes wait up to its own default of 60 seconds for a start; the model picker
+fits the wait inside its own time budget. If the gateway does not become ready
+in time, Happier says it asked Hermes to start it and it was not ready, and
+points you at `hermes gateway run` and the gateway log
+(`logs/gateway-stdio.log` in the Hermes home) to see why; a slow start keeps
+going in the background, so trying again often succeeds. If the gateway is
+draining, inaccessible, on a different profile, or incompatible, Happier tells
+you so and asks you to update or restart your Hermes gateway.
 
 ### Update ownership
 
 Happier installs Hermes but never updates it. The vendor's `hermes update` also
-restarts the running Hermes gateway fleet, and gateway lifecycle is exactly what
-Happier keeps its hands off — so the app never offers to update Hermes for you.
+restarts the running Hermes gateway fleet, and restarting a gateway is exactly
+what Happier keeps its hands off — so the app never offers to update Hermes for you.
 Update Hermes yourself following
 the
 [official repository](https://github.com/NousResearch/hermes-agent), restart the
