@@ -84,12 +84,16 @@ these installs is picked up — restart the Happier daemon after installing.
 <Callout type="warn" title="Happier asks Hermes to start a gateway">
 A Hermes session, and the model picker, need a Hermes gateway on that machine,
 on the profile you choose. When none is running, Happier asks Hermes to start
-one; Hermes runs it in the background (or through its installed service) and it
-keeps running after the Happier session ends. It is a full Hermes gateway, so
-its messaging platforms and scheduled jobs run too. Happier never restarts,
+one; Hermes runs it in the background (or through its installed service). A
+gateway that Happier caused to start does not stay up forever: it keeps running
+while a client is attached, while messaging platforms are set up, or while
+scheduled or running work exists, and otherwise exits after about 10 minutes
+(Hermes's `gateway.unmanaged_idle_exit_seconds`, default 600). Happier starts it
+again when a session or the model picker needs it. It is a full Hermes gateway,
+so its messaging platforms and scheduled jobs run too. Happier never restarts,
 stops, or recovers a gateway. If the Happier daemon runs as a systemd service,
-a gateway it caused to start may be stopped together with that service; run
-`hermes gateway install` so Hermes's own service owns the gateway.
+a gateway it caused to start may be stopped together with that service; install
+Hermes's own service (see below) so that service owns the gateway.
 </Callout>
 
 Happier asks the `hermes` CLI for a one-time connection ticket
@@ -103,6 +107,41 @@ points you at `hermes gateway run` and the gateway log
 going in the background, so trying again often succeeds. If the gateway is
 draining, inaccessible, on a different profile, or incompatible, Happier tells
 you so and asks you to update or restart your Hermes gateway.
+
+### Optional: Hermes's own gateway service
+
+If you want the gateway always on, let Hermes run it as its own background
+service (a systemd user unit on Linux, launchd on macOS, a startup task on
+Windows). Hermes's service then owns the gateway, and Happier's start request
+uses it.
+
+Open **Settings → AI & Agents → AI backends → Hermes Agent** and look for
+**Hermes gateway service**. Choose **Install gateway service** and confirm. The
+service starts when you log in and runs a full gateway, including messaging
+platforms and scheduled jobs you have set up. Happier never installs it on its
+own, and not as part of installing the Hermes CLI. Equivalent by hand:
+`hermes gateway install --start-now --start-on-login`.
+
+- **Already installed.** Happier asks Hermes (`hermes gateway service-status
+  --json`, which only reads) and shows the service as installed, with whether it
+  starts at login. It does not offer to install, reinstall, change, or restart
+  it.
+- **Not available.** Containers cannot have a Hermes gateway service, and
+  neither can a Hermes installation that another tool manages or a machine
+  without a supported service manager. Happier says so and offers no install.
+- **Could not check.** An older Hermes without `service-status`, or a probe that
+  failed, shows as unknown with **Try again**. Happier never treats this as "not
+  installed".
+- **If a gateway is already running.** Installing does not start a second one.
+  Hermes's service waits and takes over once the running gateway exits.
+- **Older service.** If an older Hermes gateway service is installed, Hermes
+  replaces it when you install.
+- **Install failed.** Happier checks the result afterwards and shows Hermes's
+  own message (with secrets removed), so you can retry or run the command
+  yourself.
+
+Happier uses the default Hermes profile for this. Remove the service later with
+`hermes gateway uninstall`.
 
 ### Update ownership
 
@@ -128,6 +167,26 @@ mode asks you each time, and yolo approves them automatically. Happier does not
 enforce read-only or sandbox behavior for Hermes, so it offers only the default
 and yolo permission modes. Approving "for this session" is remembered by Happier per exact command; edits, commands Hermes redacts, and approvals
 that do not name a concrete command are approved once.
+
+## Happier tools
+
+Hermes can use Happier's own tools, such as renaming the session, through an
+experimental path: it runs `happier tools` commands in the Hermes gateway's
+shell. Happier approves a command without asking only when it exactly matches
+one Happier generates and the action is on its approved list; anything else
+follows your normal approval settings.
+
+Before each session Happier reads `terminal.backend` for the session's profile
+with `hermes config get`. The tools are left out, and Hermes is not told to use
+them, when:
+
+- the backend is not `local` (for example docker, ssh, or modal);
+- the setting can't be read, for example with an older Hermes;
+- the machine runs Windows.
+
+A `TERMINAL_ENV` set in the gateway's environment or in Hermes's `.env` is not
+visible to that check. If it selects another backend while `terminal.backend` is
+unset, Hermes may be told about tools that fail there.
 
 ## Start and resume sessions
 

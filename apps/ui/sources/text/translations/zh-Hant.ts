@@ -4528,6 +4528,7 @@ const zhHantOverrides: DeepPartial<TranslationStructure> = {
         networkError: '發生網路錯誤',
         serverError: '發生伺服器錯誤',
         unknownError: '發生未知錯誤',
+        modelListSignInRequired: '登入此代理以查看完整的模型列表',
         connectionTimeout: '連線逾時',
         authenticationFailed: '驗證失敗',
         permissionDenied: '權限被拒絕',

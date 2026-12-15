@@ -593,7 +593,7 @@ const ProviderSettingsScreenInner = React.memo(function ProviderSettingsScreenIn
                     popoverBoundaryRef={popoverBoundaryRef}
                 />
 
-                {ExtraSectionsComponent ? <ExtraSectionsComponent providerId={providerId} /> : null}
+                {ExtraSectionsComponent ? <ExtraSectionsComponent providerId={providerId} machineId={primaryMachine?.id ?? null} serverId={capabilityServerId} /> : null}
 
                 <ItemGroup title={t('settingsProviders.cliConnection')}>
                     <Item
