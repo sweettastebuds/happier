@@ -230,4 +230,27 @@ Three findings, all fixed:
 
 ### Hermes one-click install timeout
 
-The `vendor_recipe` (`packages/agents/src/providers/providerCliRuntime.ts`) ran the official installer with `--non-interactive` only. On a Linux dev container it also downloaded Chromium (198 MiB) and cua-driver (29 MiB) and then built the TUI and web UI, and hit the 180 s per-command budget (`packages/cli-common/src/providers/installCommandTimeout.ts`) during "Building the web UI". The recipe now adds `--skip-browser --skip-computer-use` (`-SkipBrowser -SkipComputerUse` on Windows), documented in install.sh `--help` and install.ps1 (they map to `pm install --without agent-browser/cua-driver`). The gateway is Python and does not use either tool. The web UI build is not separable by any installer flag and remains. The installer is re-run safe (staged `.hermes-clone-*` clone, unusable checkouts moved aside), so a retry after a timeout does not need extra cleanup. Not run live: the installer was read, not executed; confirm the new recipe finishes within 180 s on the slow dev container.
+The `vendor_recipe` (`packages/agents/src/providers/providerCliRuntime.ts`) ran the official installer with `--non-interactive` only. On a Linux dev container it also downloaded Chromium (198 MiB) and cua-driver (29 MiB) and then built the TUI and web UI, and hit the 180 s per-command budget (`packages/cli-common/src/providers/installCommandTimeout.ts`) during "Building the web UI". The recipe now adds `--skip-browser --skip-computer-use` (`-SkipBrowser -SkipComputerUse` on Windows), documented in install.sh `--help` and install.ps1 (they map to `pm install --without agent-browser/cua-driver`). The gateway is Python and does not use either tool. The web UI build is not separable by any installer flag and remains. The installer is re-run safe (staged `.hermes-clone-*` clone, unusable checkouts moved aside), so a retry after a timeout does not need extra cleanup. Verified live by the PR owner: the one-click install now finishes on the dev container that previously timed out.
+
+## 9. Open: Hermes model list still empty live (continue on the user's machine)
+
+Status: after `ff56cb5dd` (Hermes preflight model probe, `apps/cli/src/backends/hermes/preflight/hermesPreflightModelsProbeAdapter.ts`, shared mapping `gateway/modelCatalog.ts`) the PR owner reports the Hermes model picker still shows "An unknown error occurred" and only the current model (`qwen4-35b-a3b`). Hermes is configured with a custom OpenAI-compatible provider (llama-swap `/v1/models`). Not yet diagnosed; this needs the user's machine (gateway + daemon), which a cloud session could not reach.
+
+Diagnose in this order:
+1. Confirm the running daemon is built from `ff56cb5dd` or later and was restarted after the rebuild (`happier --version`, `happier daemon stop` / `happier daemon start`).
+2. Daemon log: `grep -nE "\[hermes\]|model discovery|model\.options|probeModels|\[capabilities\]" "$(happier daemon logs)" | tail -80`. Look for `[hermes] model discovery failed` (preflight) or `[hermes] model.options unavailable` (in-session). Neither present → the probe never ran (stale daemon, or the UI path does not reach the hermes adapter — trace `useNewSessionPreflightModelsState` → `discoverMachineModels` → capability `cli.hermes` `probeModels` → `probeAgentModelsBestEffort` in `apps/cli/src/capabilities/probes/agentModelsProbe.ts`).
+3. Hermes's raw answer, exactly as Happier asks it (no session, read-only):
+   ```bash
+   hermes gateway attach --json > /tmp/hermes-attach.json && node -e '
+   const a = JSON.parse(require("fs").readFileSync("/tmp/hermes-attach.json","utf8"));
+   const ws = new WebSocket(a.url, ["hermes-gateway-v1", "hermes-gateway-ticket." + a.ticket]);
+   ws.onopen = () => ws.send(JSON.stringify({jsonrpc:"2.0", id:1, method:"model.options", params:{}}));
+   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id === 1) { console.log(JSON.stringify(m, null, 2)); ws.close(); } };
+   ws.onerror = (e) => { console.error("ws error", e.message ?? e); process.exit(1); };
+   setTimeout(() => { console.error("timeout"); process.exit(1); }, 15000);
+   '
+   ```
+   Compare each provider row (`slug`, `authenticated`, `models`) with `readHermesModelCatalog` in `gateway/modelCatalog.ts`. Suspects: the custom provider reported `authenticated: false` (rows are skipped), a `models` shape the mapper does not accept, the request needing params (e.g. `include_unconfigured`, `refresh`), or gateway drift since Hermes 0.19.0 / `6b21d0564de0`.
+4. Hermes side: `~/.hermes/logs/` if step 3 errors.
+
+Fix at the owner (`modelCatalog.ts` / the preflight adapter), RED→GREEN with a fixture built from the real `model.options` reply (redact URLs and keys), then live-check the picker. Optional follow-up: the picker's generic "An unknown error occurred" comes from a boolean `refreshError`; carrying the real reason would touch probe, protocol, cache and UI types.
