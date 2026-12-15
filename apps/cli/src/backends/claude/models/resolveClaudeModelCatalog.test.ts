@@ -284,6 +284,18 @@ describe('resolveClaudeModelCatalog', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('names a missing sign-in on the static fallback, and keeps every other failure generic', async () => {
+    fetchMock.mockImplementation(async () => modelsResponse([{ id: 'unexpected' }]));
+    const signedOut = await resolveClaudeModelCatalogResolution({ timeoutMs: 1_000 });
+    expect(signedOut).toMatchObject({ source: 'static', refreshError: true, refreshErrorReason: 'not_signed_in' });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await writeFile(join(configDir, 'settings.json'), JSON.stringify({ apiKeyHelper: 'exit 3' }));
+    const helperFailed = await resolveClaudeModelCatalogResolution({ timeoutMs: 1_000 });
+    expect(helperFailed).toMatchObject({ source: 'static', refreshError: true });
+    expect(helperFailed).not.toHaveProperty('refreshErrorReason');
+  });
+
   it('refetches when the ambient credential changes', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-ant-key-one';
     fetchMock.mockImplementation(async () => modelsResponse([{ id: 'claude-opus-9', displayName: 'Opus 9' }]));

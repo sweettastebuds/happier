@@ -38,6 +38,8 @@ export type OptionPickerOption = Readonly<{
 export type OptionPickerProbeState = Readonly<{
     phase: 'idle' | 'loading' | 'refreshing';
     error?: boolean;
+    /** Established cause of `error`; absent means an unspecified failure. */
+    errorReason?: 'not_signed_in';
     onRefresh?: () => void;
     refreshAccessibilityLabel?: string;
     loadingAccessibilityLabel?: string;

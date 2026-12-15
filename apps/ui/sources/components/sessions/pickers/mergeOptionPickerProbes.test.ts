@@ -17,4 +17,15 @@ describe('mergeOptionPickerProbes', () => {
         expect(mergeOptionPickerProbes([{ phase: 'idle', error: true }])?.error).toBe(true);
         expect(mergeOptionPickerProbes([{ phase: 'idle', error: false }])).toBeUndefined();
     });
+
+    it('keeps a failure reason only when every failed probe agrees on it', () => {
+        expect(mergeOptionPickerProbes([
+            { phase: 'idle', error: true, errorReason: 'not_signed_in' },
+            { phase: 'idle', error: false },
+        ])).toMatchObject({ error: true, errorReason: 'not_signed_in' });
+        expect(mergeOptionPickerProbes([
+            { phase: 'idle', error: true, errorReason: 'not_signed_in' },
+            { phase: 'idle', error: true },
+        ])).not.toHaveProperty('errorReason');
+    });
 });

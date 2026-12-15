@@ -5,6 +5,9 @@ import type { ProbedResourceSnapshot } from '@happier-dev/protocol';
 
 import { createPersistentProbedResourceCache } from '@/sync/runtime/probedResources/createPersistentProbedResourceCache';
 
+/** Established cause of a failed model refresh, when the daemon reported one. */
+export type DynamicModelProbeErrorReason = 'not_signed_in';
+
 export type DynamicModelProbeCacheEntry =
     | Readonly<{
         kind: 'success';
@@ -14,6 +17,8 @@ export type DynamicModelProbeCacheEntry =
         cacheable?: boolean;
         staticFallback?: boolean;
         errorUpdatedAt?: number;
+        /** Present only together with `errorUpdatedAt`; a later success replaces the whole entry. */
+        errorReason?: DynamicModelProbeErrorReason;
     }>
     | Readonly<{ kind: 'error'; updatedAt: number; expiresAt: number }>;
 
@@ -71,6 +76,7 @@ const transientSuccessByKey = new Map<string, Readonly<{
     value: PreflightModelList;
     staticFallback: boolean;
     errorUpdatedAt?: number;
+    errorReason?: DynamicModelProbeErrorReason;
 }>>();
 
 const persistedCache = createPersistentProbedResourceCache<PreflightModelList>({
@@ -121,6 +127,7 @@ function readTransientSuccess(key: string, nowMs = Date.now()): DynamicModelProb
         cacheable: false,
         staticFallback: entry.staticFallback,
         ...(entry.errorUpdatedAt !== undefined ? { errorUpdatedAt: entry.errorUpdatedAt } : {}),
+        ...(entry.errorUpdatedAt !== undefined && entry.errorReason ? { errorReason: entry.errorReason } : {}),
     };
 }
 
@@ -170,9 +177,12 @@ export function writeDynamicModelProbeCacheTransientSuccess(
     notifyDynamicModelProbeCache(key);
 }
 
-export function writeDynamicModelProbeCacheError(key: string, nowMs = Date.now()): void {
+export function writeDynamicModelProbeCacheError(key: string, nowMs = Date.now(), reason?: DynamicModelProbeErrorReason): void {
     const transient = transientSuccessByKey.get(key);
-    if (transient) transientSuccessByKey.set(key, { ...transient, errorUpdatedAt: nowMs });
+    if (transient) {
+        const { errorReason: _previousReason, ...rest } = transient;
+        transientSuccessByKey.set(key, { ...rest, errorUpdatedAt: nowMs, ...(reason ? { errorReason: reason } : {}) });
+    }
     persistedCache.writeError(key, new Error('dynamic-model-probe-failed'), nowMs);
     notifyDynamicModelProbeCache(key);
 }

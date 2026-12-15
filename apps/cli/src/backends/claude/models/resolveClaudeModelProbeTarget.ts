@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 
 import type { ConnectedServiceBindingsV1, ConnectedServiceCredentialRecordV1 } from '@happier-dev/protocol';
 
@@ -7,7 +8,10 @@ import {
   type ConnectedServiceCredentialApi,
   type ConnectedServiceAuthGroupApi,
 } from '@/api/connectedServices/connectedServiceCredentialApi';
-import { readClaudeCodeNativeCredential } from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
+import {
+  readClaudeCodeNativeCredential,
+  resolveClaudeCodeCredentialsFilePath,
+} from '@/backends/claude/connectedServices/nativeAuth/claudeCodeCredentialFile';
 import { resolveConnectedServiceCredentialsWithRevisions } from '@/cloud/connectedServices/resolveConnectedServiceCredentials';
 import type { Credentials } from '@/persistence';
 import { buildProfileEnvOverlay } from '@/settings/profiles/buildProfileEnvOverlay';
@@ -29,6 +33,15 @@ export type ClaudeModelProbeTarget = Readonly<{
   baseUrl: string | null;
   credential: ClaudeModelProbeCredential;
   cacheIdentity: string;
+}>;
+
+/**
+ * Established absence of any usable sign-in: no env, helper, setup token or saved login exists.
+ * An unusable credential (unreadable file, blank token, failed helper, bad endpoint) is never this.
+ */
+export type ClaudeModelProbeNoCredential = Readonly<{
+  credential: null;
+  unavailable: 'no_credential';
 }>;
 
 export type ClaudeProbeBinding = Readonly<{
@@ -158,6 +171,21 @@ async function resolveConnectedCredential(params: Readonly<{
   return null;
 }
 
+/**
+ * True only when it is established that no saved login exists. An unreadable or malformed file is not
+ * absent. macOS keeps the login in the Keychain, and the reader returns null alike for a missing item and
+ * a locked or refused Keychain, so absence can't be established there.
+ */
+async function claudeSavedLoginIsAbsent(claudeConfigDir: string): Promise<boolean> {
+  if (process.platform === 'darwin') return false;
+  try {
+    await stat(resolveClaudeCodeCredentialsFilePath(claudeConfigDir));
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 export type ResolveClaudeModelProbeTargetParams = CatalogProbeLifecycle & Readonly<{
   cwd?: string;
   connectedServices?: ConnectedServiceBindingsV1 | null;
@@ -180,7 +208,7 @@ export type ResolveClaudeModelProbeTargetParams = CatalogProbeLifecycle & Readon
  */
 export async function resolveClaudeModelProbeTarget(
   params: ResolveClaudeModelProbeTargetParams,
-): Promise<ClaudeModelProbeTarget | null> {
+): Promise<ClaudeModelProbeTarget | ClaudeModelProbeNoCredential | null> {
   params.signal?.throwIfAborted();
   const processEnv = params.processEnv ?? process.env;
   let effectiveEnv: NodeJS.ProcessEnv = { ...processEnv };
@@ -259,10 +287,11 @@ export async function resolveClaudeModelProbeTarget(
   // endpoint. With the default endpoint, reading the native credential mirrors Claude Code login.
   if (baseUrl !== null) return null;
   try {
-    const native = await readClaudeCodeNativeCredential({
-      claudeConfigDir: resolveConfiguredClaudeConfigDir({ env: effectiveEnv }),
-      signal: params.signal,
-    });
+    const claudeConfigDir = resolveConfiguredClaudeConfigDir({ env: effectiveEnv });
+    const native = await readClaudeCodeNativeCredential({ claudeConfigDir, signal: params.signal });
+    if (!native && await claudeSavedLoginIsAbsent(claudeConfigDir)) {
+      return { credential: null, unavailable: 'no_credential' };
+    }
     const accessToken = readNonBlankString(native?.payload.claudeAiOauth.accessToken);
     if (!accessToken) return null;
     const credential = { kind: 'bearer' as const, value: accessToken };

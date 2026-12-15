@@ -53,6 +53,8 @@ export type ProbedAgentModelsResult = Readonly<{
   cacheable?: boolean;
   observedAt?: number;
   refreshError?: boolean;
+  /** Additive: the established cause of `refreshError`. Absent means an unspecified failure. */
+  refreshErrorReason?: 'not_signed_in';
 }>;
 
 const DEFAULT_PROBE_MODELS_TIMEOUT_MS = 15_000;
@@ -67,6 +69,7 @@ const ProbeModelsObservationSchema = lazySchema(() => z.object({
   availableModels: z.array(z.unknown()),
   observedAt: z.number().finite().nonnegative().optional(),
   refreshError: z.boolean().optional(),
+  refreshErrorReason: z.enum(['not_signed_in']).optional(),
   source: z.enum(['dynamic', 'static']).optional(),
 }));
 const ProbeNonEmptyStringSchema = lazySchema(() => z.string().trim().min(1));
@@ -561,7 +564,7 @@ export async function probeAgentModelsBestEffort(params: {
     }
 
     if (preflightModelsAdapter?.probeModelsRaw) {
-      let provenance: { observedAt?: number; refreshError?: boolean; source?: 'dynamic' | 'static' } = {};
+      let provenance: { observedAt?: number; refreshError?: boolean; refreshErrorReason?: 'not_signed_in'; source?: 'dynamic' | 'static' } = {};
       const probePreflightModelsOnce = async (): Promise<ProbedAgentModel[] | null> => {
         const modelsRaw = await preflightModelsAdapter.probeModelsRaw!({
           backendTarget: params.backendTarget,
@@ -582,6 +585,7 @@ export async function probeAgentModelsBestEffort(params: {
           provenance = {
             ...(envelope.data.observedAt !== undefined ? { observedAt: envelope.data.observedAt } : {}),
             ...(envelope.data.refreshError !== undefined ? { refreshError: envelope.data.refreshError } : {}),
+            ...(envelope.data.refreshError && envelope.data.refreshErrorReason ? { refreshErrorReason: envelope.data.refreshErrorReason } : {}),
             ...(envelope.data.source ? { source: envelope.data.source } : {}),
           };
           return normalizeDynamicModels(envelope.data.availableModels);
