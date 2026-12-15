@@ -26,6 +26,11 @@ export type PiRpcFlavor = Readonly<{
    * `rpc`: the catalog is read with `get_available_models` (no Happier-owned extension is loaded).
    */
   modelCatalog: 'extension' | 'rpc';
+  /**
+   * The agent's `ready` frame offers RPC protocol v2 (`negotiate_protocol` + chunked `rpc_chunk`
+   * frames for logical frames over the 1 MiB physical-frame limit). Pi has no such handshake.
+   */
+  rpcProtocolV2: boolean;
 }>;
 
 // Source: oh-my-pi packages/utils/src/dirs.ts (profile + agent dir resolution) and
@@ -48,6 +53,7 @@ export const PI_RPC_FLAVORS: Readonly<Record<PiRpcFlavorId, PiRpcFlavor>> = {
     askDialogOptIn: false,
     toolApprovalViaSelect: false,
     modelCatalog: 'extension',
+    rpcProtocolV2: false,
   },
   omp: {
     id: 'omp',
@@ -58,6 +64,7 @@ export const PI_RPC_FLAVORS: Readonly<Record<PiRpcFlavorId, PiRpcFlavor>> = {
     askDialogOptIn: true,
     toolApprovalViaSelect: true,
     modelCatalog: 'rpc',
+    rpcProtocolV2: true,
   },
 };
 

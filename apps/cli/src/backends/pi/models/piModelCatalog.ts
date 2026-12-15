@@ -65,3 +65,32 @@ export function createPiModelCatalogEntry(params: Readonly<{
     } : {}),
   };
 }
+
+/**
+ * Projects a `get_available_models` payload into catalog entries plus the provider owning each
+ * (unqualified and qualified) model id. Entries without a provider or id are dropped.
+ */
+export function projectPiRpcModelCatalog(
+  models: readonly unknown[],
+  options: Readonly<{ thinkingEffort?: unknown; thinkingScale?: PiThinkingScale }> = {},
+): Readonly<{ entries: PiModelCatalogEntry[]; providerById: Map<string, string> }> {
+  const providerById = new Map<string, string>();
+  const entries = models.flatMap((value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const model = value as Record<string, unknown>;
+    const id = typeof model.id === 'string' && model.id.trim().length > 0 ? model.id.trim() : null;
+    const provider = typeof model.provider === 'string' && model.provider.trim().length > 0 ? model.provider.trim() : null;
+    if (!id || !provider) return [];
+    const entry = createPiModelCatalogEntry({
+      provider, modelId: id, name: model.name,
+      supportsThinking: model.reasoning === true,
+      thinkingEffort: options.thinkingEffort,
+      thinkingScale: options.thinkingScale,
+    });
+    if (!entry) return [];
+    providerById.set(id, provider);
+    providerById.set(entry.id, provider);
+    return [entry];
+  });
+  return { entries, providerById };
+}

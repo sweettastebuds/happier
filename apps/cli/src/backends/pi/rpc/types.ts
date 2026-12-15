@@ -14,7 +14,9 @@ export type PiRpcCommand =
   /** omp: command catalog (`get_commands` is pi's). */
   | { id: string; type: 'get_available_commands' }
   /** omp: opt in to the structured `ask` dialog. */
-  | { id: string; type: 'set_ask_dialog'; enabled: boolean };
+  | { id: string; type: 'set_ask_dialog'; enabled: boolean }
+  /** omp: switch to RPC protocol v2 (chunked frames above the 1 MiB physical-frame limit). */
+  | { id: string; type: 'negotiate_protocol'; protocolVersion: 2 };
 
 export type PiRpcCommandWithoutId =
   PiRpcCommand extends infer TCommand

@@ -17,5 +17,7 @@ export const agent = {
     const { createPiBackend } = await import('@/backends/pi/acp/backend');
     return (opts) => ({ backend: createPiBackend({ ...(opts as object), flavor: 'omp' } as Parameters<typeof createPiBackend>[0]) });
   },
+  getPreflightSessionControlsProbeAdapter: async () =>
+    (await import('@/backends/omp/preflight/ompPreflightModelsProbeAdapter')).ompPreflightModelsProbeAdapter,
   checklists,
 } satisfies AgentCatalogEntry;

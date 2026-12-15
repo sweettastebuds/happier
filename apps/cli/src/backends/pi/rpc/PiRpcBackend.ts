@@ -88,10 +88,12 @@ import {
   type PiExtensionUiResponse,
 } from './piExtensionUiRequest';
 import {
-  createPiModelCatalogEntry,
   normalizePiThinkingEffort,
+  projectPiRpcModelCatalog,
   qualifyPiModelId,
+  type PiModelCatalogEntry,
 } from '@/backends/pi/models/piModelCatalog';
+import { PiRpcFrameReassembler } from './piRpcFrameReassembler';
 
 type PendingRpcRequest = {
   resolve: (response: PiRpcResponse) => void;
@@ -721,6 +723,17 @@ export class PiRpcBackend implements AgentBackend {
   private modelRuntimeStateReady = false;
   /** `modelCatalog: 'rpc'` flavors read the catalog once per spawned process. */
   private rpcModelCatalogRequested = false;
+  /** Reassembles protocol v2 `rpc_chunk` frames; replaced on every spawn. */
+  private frameReassembler = new PiRpcFrameReassembler();
+  /** The child confirmed protocol v2: only then may `rpc_chunk` frames arrive. */
+  private rpcProtocolV2Active = false;
+  private rpcReadyFrameSeen = false;
+  /**
+   * Settles once the transport's frame limit is final for the current child: immediately for flavors
+   * without protocol v2, otherwise after the `ready` handshake (negotiated or not) or process exit.
+   * Large-response requests wait on it so they cannot be answered under the 1 MiB v1 limit.
+   */
+  private rpcTransportReady: Deferred<void> = (() => { const d = createDeferred<void>(); d.resolve(); return d; })();
   private currentThinkingLevel = 'medium';
   private sessionModelsObservedAt: number | null = null;
   private lastPublishedUsageKey: string | null = null;
@@ -784,6 +797,26 @@ export class PiRpcBackend implements AgentBackend {
       this.resolveSessionOpenRemainingMs(lifecycle, 'command discovery'),
     );
     return Array.isArray(catalog.commands) ? [...catalog.commands] : null;
+  }
+
+  /**
+   * Read the native model catalog (`get_available_models`) without opening a session or sending a turn.
+   * Only for `modelCatalog: 'rpc'` flavors; waits for the transport's frame limit to be final first.
+   */
+  async discoverModels(params: Readonly<{ timeoutMs: number; deadlineAt?: number; signal?: AbortSignal }>): Promise<PiModelCatalogEntry[] | null> {
+    if (this.flavor.modelCatalog !== 'rpc') throw new Error(`${this.flavor.agentId} does not discover models over RPC`);
+    const lifecycle: PiRpcSessionOpenLifecycle = { deadlineMs: params.deadlineAt ?? Date.now() + params.timeoutMs, signal: params.signal };
+    await this.ensureProcess(lifecycle);
+    await this.waitForSessionOpenPhase(this.rpcTransportReady.promise, lifecycle, 'transport negotiation');
+    const response = await this.sendCommand(
+      { type: 'get_available_models' },
+      this.resolveSessionOpenRemainingMs(lifecycle, 'model discovery'),
+      this.createSessionOpenCommandOptions(lifecycle),
+    );
+    const models = asRecord(response.data)?.models;
+    if (!Array.isArray(models)) return null;
+    const { entries } = projectPiRpcModelCatalog(models, { thinkingScale: this.flavor.id });
+    return models.length > 0 && entries.length === 0 ? null : entries;
   }
 
   async startSession(
@@ -1622,6 +1655,11 @@ export class PiRpcBackend implements AgentBackend {
     this.pendingModelObservation = null;
     this.modelRuntimeStateReady = false;
     this.rpcModelCatalogRequested = false;
+    this.frameReassembler = new PiRpcFrameReassembler();
+    this.rpcProtocolV2Active = false;
+    this.rpcReadyFrameSeen = false;
+    this.rpcTransportReady = createDeferred<void>();
+    if (!this.flavor.rpcProtocolV2) this.rpcTransportReady.resolve();
     this.process = spawnedChild;
     const stdoutLineReader = attachPiRpcJsonlLineReader(child.stdout, (line) => {
       if (this.process === spawnedChild) this.handleStdoutLine(line);
@@ -1636,6 +1674,7 @@ export class PiRpcBackend implements AgentBackend {
       if (this.process !== spawnedChild) return;
       this.process = null;
       this.settleModelDiscovery(false);
+      this.rpcTransportReady.resolve();
       stdoutLineReader.close();
       stderrLineReader.close();
       if (this.stdoutLineReader === stdoutLineReader) this.stdoutLineReader = null;
@@ -1965,7 +2004,7 @@ export class PiRpcBackend implements AgentBackend {
     })();
     if (!parsed) return;
 
-    const record = asRecord(parsed);
+    const record = this.reassembleRpcFrame(parsed);
     if (!record) return;
     const extensionUserInput = parsePiExtensionUserInput(record);
     if (extensionUserInput !== null) {
@@ -1977,12 +2016,65 @@ export class PiRpcBackend implements AgentBackend {
       this.tracePiRpcFailureBoundary('stdout_record', record);
     }
 
+    if (record.type === 'ready' && this.flavor.rpcProtocolV2) {
+      this.handleRpcReadyFrame(record);
+      return;
+    }
+
     if (record.type === 'response') {
+      this.noteRpcResponseForTransport(record);
       this.handleResponse(record as PiRpcResponse);
       return;
     }
 
     this.handleEvent(record);
+  }
+
+  /** Returns the logical frame for one physical line, or null while chunks are outstanding or the frame is invalid. */
+  private reassembleRpcFrame(parsed: unknown): Record<string, unknown> | null {
+    const record = asRecord(parsed);
+    if (!record) return null;
+    if (record.type !== 'rpc_chunk' && !this.frameReassembler.hasPendingChunks) return record;
+    try {
+      if (record.type === 'rpc_chunk' && !this.rpcProtocolV2Active) {
+        throw new Error('rpc chunk received before protocol v2 negotiation');
+      }
+      return this.frameReassembler.push(record) ?? null;
+    } catch (error) {
+      logger.warnFile(`[${this.flavor.agentId}] Dropped an invalid RPC frame sequence`, error);
+      return null;
+    }
+  }
+
+  private handleRpcReadyFrame(ready: Record<string, unknown>): void {
+    this.rpcReadyFrameSeen = true;
+    const versions = Array.isArray(ready.supportedProtocolVersions) ? ready.supportedProtocolVersions : [];
+    if (!versions.includes(2)) {
+      this.rpcTransportReady.resolve();
+      return;
+    }
+    void this.sendCommand({ type: 'negotiate_protocol', protocolVersion: 2 }, 30_000, { processAlreadyEnsured: true })
+      .catch((error: unknown) => {
+        logger.warnFile(`[${this.flavor.agentId}] RPC protocol v2 negotiation failed; frames over 1 MiB stay unavailable`, error);
+        this.rpcTransportReady.resolve();
+      });
+  }
+
+  /**
+   * Switches chunk acceptance on in line order (before any later chunk line is read), and treats a
+   * response from a child that never sent `ready` as proof it speaks plain protocol v1.
+   */
+  private noteRpcResponseForTransport(response: Record<string, unknown>): void {
+    if (response.command === 'negotiate_protocol') {
+      const accepted = response.success === true && asRecord(response.data)?.protocolVersion === 2;
+      this.rpcProtocolV2Active = accepted;
+      if (!accepted) {
+        logger.warnFile(`[${this.flavor.agentId}] RPC protocol v2 was not accepted; frames over 1 MiB stay unavailable`);
+      }
+      this.rpcTransportReady.resolve();
+    } else if (!this.rpcReadyFrameSeen) {
+      this.rpcTransportReady.resolve();
+    }
   }
 
   private handleResponse(response: PiRpcResponse): void {
@@ -3337,23 +3429,9 @@ export class PiRpcBackend implements AgentBackend {
     if (!this.modelRuntimeStateReady || !this.sessionModelState || this.pendingModelObservation === null) return;
     const { models, observedAt } = this.pendingModelObservation;
     this.pendingModelObservation = null;
-    const nextModelProviderById = new Map<string, string>();
-    const nextModels = models.flatMap((entry) => {
-      const model = asRecord(entry);
-      const id = asNonEmptyString(model?.id);
-      const provider = asNonEmptyString(model?.provider);
-      if (!id || !provider) return [];
-      const qualifiedId = qualifyPiModelId(provider, id);
-      const name = asNonEmptyString(model?.name);
-      nextModelProviderById.set(id, provider);
-      if (qualifiedId) nextModelProviderById.set(qualifiedId, provider);
-      const projected = createPiModelCatalogEntry({
-        provider, modelId: id, ...(name ? { name } : {}),
-        supportsThinking: model?.reasoning === true,
-        thinkingEffort: this.currentThinkingLevel,
-        thinkingScale: this.flavor.id,
-      });
-      return projected ? [projected] : [];
+    const { entries: nextModels, providerById: nextModelProviderById } = projectPiRpcModelCatalog(models, {
+      thinkingEffort: this.currentThinkingLevel,
+      thinkingScale: this.flavor.id,
     });
     if (models.length > 0 && nextModels.length === 0) {
       logger.infoFile('[pi] Invalid model discovery; retaining the last available model list');
@@ -3374,7 +3452,7 @@ export class PiRpcBackend implements AgentBackend {
   private requestRpcModelCatalog(isCurrent: () => boolean): void {
     if (this.flavor.modelCatalog !== 'rpc' || this.rpcModelCatalogRequested) return;
     this.rpcModelCatalogRequested = true;
-    void this.sendCommand({ type: 'get_available_models' }, 30_000, { processAlreadyEnsured: true }).then((response) => {
+    void this.rpcTransportReady.promise.then(() => this.sendCommand({ type: 'get_available_models' }, 30_000, { processAlreadyEnsured: true })).then((response) => {
       if (!isCurrent()) return;
       const models = asRecord(response.data)?.models;
       if (!Array.isArray(models) || models.length === 0) {
@@ -3385,7 +3463,7 @@ export class PiRpcBackend implements AgentBackend {
       this.pendingModelObservation = { models, observedAt: Date.now() };
       this.publishPendingModelObservation();
     }).catch((error: unknown) => {
-      logger.infoFile(`[${this.flavor.agentId}] get_available_models failed: ${asError(error).message}`);
+      logger.warnFile(`[${this.flavor.agentId}] get_available_models failed`, error);
       this.settleModelDiscovery(false);
     });
   }

@@ -89,7 +89,7 @@ Oh My Pi's approval prompts appear in Happier as ordinary tool approvals. Approv
 ## Limits
 
 - Happier does not give Oh My Pi its own Happier tools or connected-service credentials yet.
-- Happier uses `omp` RPC protocol version 1, where `omp` shortens oversized frames: very large tool output or messages can appear truncated, with an elision marker, in Happier.
+- Happier negotiates `omp` RPC protocol version 2 when your `omp` offers it, so very large messages and model lists arrive intact. With an older `omp` that only speaks version 1, frames over about 1 MiB are shortened by `omp` (large tool output can appear truncated with an elision marker) and a very large model list cannot be loaded.
 
 ## Related
 
