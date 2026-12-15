@@ -42,6 +42,7 @@ import {
   type HermesGatewayEvent,
   type HermesGatewayRuntimeDescription,
 } from './HermesGatewayClient';
+import { readHermesModelCatalog } from './modelCatalog';
 import { runHermesCommand } from './runHermesCommand';
 
 const SESSION_SOURCES_IN_ORDER = ['tui', 'cli'] as const;
@@ -573,31 +574,18 @@ export class HermesGatewayBackend implements AgentBackend {
 
   private async publishModelOptions(client: HermesGatewayClient, sessionId: string): Promise<void> {
     try {
-      const result = asRecord(await client.request('model.options', { session_id: sessionId }));
-      const providers = Array.isArray(result?.providers) ? result.providers : [];
-      const available: Array<{ id: string; name: string; description: string }> = [];
-      const index = new Map<string, Readonly<{ provider: string; model: string }>>();
-      for (const row of providers) {
-        const provider = asRecord(row);
-        const slug = asNonEmptyString(provider?.slug);
-        if (!provider || !slug || provider.authenticated === false || !Array.isArray(provider.models)) continue;
-        for (const model of provider.models) {
-          if (typeof model !== 'string' || !model) continue;
-          const id = `${slug}:${model}`;
-          index.set(id, { provider: slug, model });
-          available.push({ id, name: model, description: asNonEmptyString(provider.name) ?? slug });
-        }
-      }
+      const { models: available, index } = readHermesModelCatalog(await client.request('model.options', { session_id: sessionId }));
       if (this.disposed || this.sessionId !== sessionId || available.length === 0) return;
-      this.modelIndex = index;
+      this.modelIndex = new Map(index);
       this.emit({
         type: 'event',
         name: 'session_models_state',
-        payload: { currentModelId: this.currentModelId ?? available[0]!.id, availableModels: available, observedAt: Date.now() },
+        payload: { currentModelId: this.currentModelId ?? available[0]!.id, availableModels: [...available], observedAt: Date.now() },
       });
     } catch (error) {
-      // Optional inventory: the picker simply keeps the current model when the list is unavailable.
-      logger.debug('[hermes] model.options unavailable', error);
+      // Optional inventory: the picker keeps the current model when the list is unavailable. Logged on a
+      // default-on level because this is the only trace of why a session's model list is missing.
+      logger.warnFile('[hermes] model.options unavailable', error);
     }
   }
 

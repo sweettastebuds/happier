@@ -11,6 +11,8 @@ export const agent = {
   getCliDetect: async () => (await import('@/backends/hermes/cli/detect')).cliDetect,
   getCliAuthSpec: async () => (await import('@/backends/hermes/cli/auth/hermesCliAuthSpec')).hermesCliAuthSpec,
   vendorResumeSupport: AGENTS_CORE.hermes.resume.vendorResume,
+  getPreflightSessionControlsProbeAdapter: async () =>
+    (await import('@/backends/hermes/preflight/hermesPreflightModelsProbeAdapter')).hermesPreflightModelsProbeAdapter,
   getAcpBackendFactory: async () => {
     const { createHermesBackend } = await import('@/backends/hermes/gateway/createHermesBackend');
     return (opts) => ({ backend: createHermesBackend(opts as Parameters<typeof createHermesBackend>[0]) });
